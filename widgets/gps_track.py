@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt
 import pyqtgraph as pg
 import numpy as np
@@ -15,10 +15,19 @@ class GPSTrack(QWidget):
         self._ref_lat = None
         self._ref_lon = None
 
-        layout = pg.GraphicsLayoutWidget(self)
-        layout.setBackground("#1a1a1a")
+        self._setup_ui()
+        self.setMinimumSize(200, 200)
+        self.setStyleSheet("background-color: #1a1a1a;")
 
-        self._plot = layout.addPlot()
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self._graphics_widget = pg.GraphicsLayoutWidget()
+        self._graphics_widget.setBackground("#1a1a1a")
+        layout.addWidget(self._graphics_widget)
+
+        self._plot = self._graphics_widget.addPlot()
         self._plot.setAspectLocked(ratio=1)
         self._plot.setMouseEnabled(x=False, y=False)
         self._plot.setMenuEnabled(False)
@@ -33,12 +42,6 @@ class GPSTrack(QWidget):
             size=12, pen=None, brush=pg.mkBrush("#e74c3c")
         )
         self._plot.addItem(self._current_pos)
-
-        self.setLayout(pg.QtWidgets.QVBoxLayout())
-        self.layout().addWidget(layout)
-        self.layout().setContentsMargins(0, 0, 0, 0)
-        self.setMinimumSize(200, 200)
-        self.setStyleSheet("background-color: #1a1a1a;")
 
     def set_track_data(self, lat_array, lon_array, time_array=None):
         self._lat_data = np.array(lat_array)

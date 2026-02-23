@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt
 import pyqtgraph as pg
 import numpy as np
@@ -13,10 +13,19 @@ class GGDiagram(QWidget):
         self._max_trail = 100
         self._max_g = 2.0
 
-        layout = pg.GraphicsLayoutWidget(self)
-        layout.setBackground("#1a1a1a")
+        self._setup_ui()
+        self.setMinimumSize(200, 200)
+        self.setStyleSheet("background-color: #1a1a1a;")
 
-        self._plot = layout.addPlot()
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self._graphics_widget = pg.GraphicsLayoutWidget()
+        self._graphics_widget.setBackground("#1a1a1a")
+        layout.addWidget(self._graphics_widget)
+
+        self._plot = self._graphics_widget.addPlot()
         self._plot.setAspectLocked(ratio=1)
         self._plot.setXRange(-self._max_g, self._max_g)
         self._plot.setYRange(-self._max_g, self._max_g)
@@ -32,17 +41,12 @@ class GGDiagram(QWidget):
         self._plot.getAxis("bottom").setTextPen("#ffffff")
 
         for i in range(5):
-            circle = pg.QtWidgets.QGraphicsEllipseItem()
-            g_val = i * 0.5
-            r = g_val / self._max_g * self._max_g
-            circle.setRect(-g_val, -g_val, g_val * 2, g_val * 2)
+            g_val = (i + 1) * 0.5
+            circle = pg.QtWidgets.QGraphicsEllipseItem(
+                -g_val, -g_val, g_val * 2, g_val * 2
+            )
             circle.setPen(pg.mkPen("#333333", width=1))
             self._plot.addItem(circle)
-
-        circle_2g = pg.QtWidgets.QGraphicsEllipseItem()
-        circle_2g.setRect(-self._max_g, -self._max_g, self._max_g * 2, self._max_g * 2)
-        circle_2g.setPen(pg.mkPen("#ffffff", width=2))
-        self._plot.addItem(circle_2g)
 
         for g_val in np.arange(-1.5, 2.0, 0.5):
             self._plot.plot(
@@ -63,12 +67,6 @@ class GGDiagram(QWidget):
             size=16, pen=None, brush=pg.mkBrush("#e74c3c")
         )
         self._plot.addItem(self._current_scatter)
-
-        self.setLayout(pg.QtWidgets.QVBoxLayout())
-        self.layout().addWidget(layout)
-        self.layout().setContentsMargins(0, 0, 0, 0)
-        self.setMinimumSize(200, 200)
-        self.setStyleSheet("background-color: #1a1a1a;")
 
     def set_g_values(self, lat_g, long_g):
         self._lat_g = lat_g

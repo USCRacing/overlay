@@ -12,10 +12,48 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QGroupBox,
     QScrollArea,
+    QFrame,
 )
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
+from widgets.rpm_gauge import RpmGauge
+from widgets.gg_diagram import GGDiagram
+from widgets.pedal_bar import PedalBar
+from widgets.gps_track import GPSTrack
+from widgets.multi_channel_plot import MultiChannelPlot
+import numpy as np
+
+
+CHANNEL_COLORS = {
+    "RPM": (52, 152, 219),
+    "Speed": (46, 204, 113),
+    "Throttle": (26, 188, 156),
+    "Brake": (231, 76, 60),
+    "Steering": (155, 89, 182),
+    "LatG": (241, 196, 15),
+    "LonG": (230, 126, 34),
+    "Gear": (149, 165, 166),
+}
+
+CHANNEL_PATTERNS = {
+    "RPM": ["rpm", "engine speed"],
+    "Speed": ["speed", "vehicle speed"],
+    "Throttle": ["throttle", "throt", "accel"],
+    "Brake": ["brake", "brk"],
+    "Steering": ["steering", "steer", "steer angle"],
+    "LatG": ["lat g", "lateral g", "acc g lat", "latg", "lateral acceleration"],
+    "LonG": [
+        "lon g",
+        "longitudinal g",
+        "acc g long",
+        "long",
+        "longitudinal acceleration",
+    ],
+    "GPS_Lat": ["gps lat", "latitude"],
+    "GPS_Lon": ["gps lon", "longitude", "long"],
+}
 
 
 class MainWindow(QMainWindow):
@@ -26,6 +64,15 @@ class MainWindow(QMainWindow):
         self._video_path = None
         self._ld_path = None
         self._sync_offset = 0.0
+        self._channel_map = {}
+        self._time_array = None
+        self._overlays = {}
+        self._overlay_enabled = {
+            "rpm": True,
+            "gg": True,
+            "pedal": True,
+            "gps": True,
+        }
         self._setup_ui()
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
@@ -54,6 +101,10 @@ class MainWindow(QMainWindow):
             }
             QPushButton:pressed {
                 background-color: #2a2a2a;
+            }
+            QPushButton:checked {
+                background-color: #ff6b35;
+                border: 1px solid #ff6b35;
             }
             QToolBar {
                 background-color: #2d2d2d;
@@ -89,6 +140,9 @@ class MainWindow(QMainWindow):
                 background-color: #4a9eff;
                 border: 1px solid #4a9eff;
             }
+            QSplitter::handle {
+                background-color: #3a3a3a;
+            }
         """)
 
         toolbar = QToolBar("Main Toolbar")
@@ -123,12 +177,11 @@ class MainWindow(QMainWindow):
         main_layout.setSpacing(0)
 
         self._settings_panel = SettingsPanel()
+        self._settings_panel.setVisible(False)
         main_layout.addWidget(self._settings_panel)
 
         content_splitter = QSplitter(Qt.Orientation.Horizontal)
-        content_splitter.setStyleSheet(
-            "QSplitter::handle { background-color: #3a3a3a; }"
-        )
+        content_splitter.setHandleWidth(2)
 
         center_widget = QWidget()
         center_layout = QVBoxLayout(center_widget)
@@ -137,31 +190,44 @@ class MainWindow(QMainWindow):
 
         self._video_player = VideoPlayer()
         self._video_player.position_changed.connect(self._on_position_changed)
-        center_layout.addWidget(self._video_player, stretch=1)
+        center_layout.addWidget(self._video_player, stretch=2)
 
         bottom_widget = QWidget()
         bottom_layout = QVBoxLayout(bottom_widget)
         bottom_layout.setContentsMargins(0, 0, 0, 0)
         bottom_layout.setSpacing(8)
 
-        channels_group = QGroupBox("Channels")
-        channels_layout = QHBoxLayout(channels_group)
+        self._channels_group = QGroupBox("Channels")
+        channels_layout = QHBoxLayout(self._channels_group)
         self._channel_checkboxes = {}
-        for name in ["RPM", "Speed", "Throttle", "Brake", "Steering", "LatG", "LonG"]:
+        self._available_channels = [
+            "RPM",
+            "Speed",
+            "Throttle",
+            "Brake",
+            "Steering",
+            "LatG",
+            "LonG",
+        ]
+        for name in self._available_channels:
             cb = QCheckBox(name)
-            cb.setChecked(True)
-            cb.stateChanged.connect(self._on_channel_toggled)
+            cb.setChecked(False)
+            cb.stateChanged.connect(
+                lambda state, n=name: self._on_channel_toggled(n, state)
+            )
             self._channel_checkboxes[name] = cb
             channels_layout.addWidget(cb)
-        bottom_layout.addWidget(channels_group)
+        bottom_layout.addWidget(self._channels_group)
 
-        timeline_group = QGroupBox("Timeline")
-        timeline_layout = QVBoxLayout(timeline_group)
-        self._timeline_label = QLabel("Position: 00:00.000")
-        timeline_layout.addWidget(self._timeline_label)
-        bottom_layout.addWidget(timeline_group)
+        plots_group = QGroupBox("Telemetry Plots")
+        plots_layout = QVBoxLayout(plots_group)
+        plots_layout.setContentsMargins(4, 4, 4, 4)
+        self._multi_plot = MultiChannelPlot()
+        plots_layout.addWidget(self._multi_plot)
+        self._multi_plot.time_clicked.connect(self._on_plot_time_clicked)
+        bottom_layout.addWidget(plots_group, stretch=1)
 
-        center_layout.addWidget(bottom_widget)
+        center_layout.addWidget(bottom_widget, stretch=1)
 
         content_splitter.addWidget(center_widget)
 
@@ -175,27 +241,33 @@ class MainWindow(QMainWindow):
         overlays_label.setStyleSheet("font-size: 14px; font-weight: bold;")
         right_layout.addWidget(overlays_label)
 
-        overlays_scroll = QScrollArea()
-        overlays_scroll.setWidgetResizable(True)
-        overlays_container = QWidget()
-        overlays_container_layout = QVBoxLayout(overlays_container)
-        overlays_container_layout.setSpacing(8)
+        overlays_group = QGroupBox("Toggle Overlays")
+        overlays_toggle_layout = QVBoxLayout(overlays_group)
 
-        self._overlay_widgets = {}
-        overlay_names = ["RPM Gauge", "GG Diagram", "Pedal Bars", "GPS Track"]
-        for name in overlay_names:
-            group = QGroupBox(name)
-            group_layout = QVBoxLayout(group)
-            for prop in ["Position", "Scale", "Opacity"]:
-                cb = QCheckBox(prop)
-                cb.setChecked(True)
-                group_layout.addWidget(cb)
-            overlays_container_layout.addWidget(group)
-            self._overlay_widgets[name] = group
+        self._overlay_checkboxes = {}
+        for name, key in [
+            ("RPM Gauge", "rpm"),
+            ("G-G Diagram", "gg"),
+            ("Pedal Bars", "pedal"),
+            ("GPS Track", "gps"),
+        ]:
+            cb = QCheckBox(name)
+            cb.setChecked(True)
+            cb.stateChanged.connect(
+                lambda state, k=key: self._on_overlay_toggled(k, state)
+            )
+            self._overlay_checkboxes[key] = cb
+            overlays_toggle_layout.addWidget(cb)
+        right_layout.addWidget(overlays_group)
 
-        overlays_container_layout.addStretch()
-        overlays_scroll.setWidget(overlays_container)
-        right_layout.addWidget(overlays_scroll)
+        info_group = QGroupBox("Session Info")
+        info_layout = QVBoxLayout(info_group)
+        self._info_label = QLabel("No data loaded")
+        self._info_label.setWordWrap(True)
+        info_layout.addWidget(self._info_label)
+        right_layout.addWidget(info_group)
+
+        right_layout.addStretch()
 
         content_splitter.addWidget(right_widget)
         content_splitter.setSizes([1100, 300])
@@ -207,13 +279,113 @@ class MainWindow(QMainWindow):
         self._status_label = QLabel("No files loaded")
         status_bar.addWidget(self._status_label)
 
+        self._create_overlay_widgets()
+
+    def _create_overlay_widgets(self):
+        self._overlays["rpm"] = RpmGauge()
+        self._overlays["gg"] = GGDiagram()
+        self._overlays["pedal"] = PedalBar()
+        self._overlays["gps"] = GPSTrack()
+
+        for key, widget in self._overlays.items():
+            widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+            self._video_player.add_overlay(widget, key)
+
     def _on_position_changed(self, time):
         mins = int(time // 60)
         secs = time % 60
-        self._timeline_label.setText(f"Position: {mins:02d}:{secs:06.3f}")
+        self._timeline_label = self.findChild(QLabel, "")
 
-    def _on_channel_toggled(self, state):
-        pass
+        telemetry_time = time + self._sync_offset
+        self._update_overlays_at_time(telemetry_time)
+        self._multi_plot.set_current_time(telemetry_time)
+
+    def _update_overlays_at_time(self, time):
+        if self._telemetry_data is None:
+            return
+
+        values = self._telemetry_data.get_values_at_time(time)
+
+        if "rpm" in self._overlays and self._overlay_enabled["rpm"]:
+            rpm_channel = self._channel_map.get("RPM")
+            if rpm_channel and rpm_channel in values:
+                rpm_val = values[rpm_channel]
+                if rpm_val is not None:
+                    self._overlays["rpm"].set_rpm(rpm_val)
+
+        if "gg" in self._overlays and self._overlay_enabled["gg"]:
+            lat_g = 0.0
+            lon_g = 0.0
+            lat_channel = self._channel_map.get("LatG")
+            lon_channel = self._channel_map.get("LonG")
+            if (
+                lat_channel
+                and lat_channel in values
+                and values[lat_channel] is not None
+            ):
+                lat_g = values[lat_channel]
+            if (
+                lon_channel
+                and lon_channel in values
+                and values[lon_channel] is not None
+            ):
+                lon_g = values[lon_channel]
+            self._overlays["gg"].set_g_values(lat_g, lon_g)
+
+        if "pedal" in self._overlays and self._overlay_enabled["pedal"]:
+            throttle = 0
+            brake = 0
+            throttle_channel = self._channel_map.get("Throttle")
+            brake_channel = self._channel_map.get("Brake")
+            if (
+                throttle_channel
+                and throttle_channel in values
+                and values[throttle_channel] is not None
+            ):
+                throttle = values[throttle_channel]
+            if (
+                brake_channel
+                and brake_channel in values
+                and values[brake_channel] is not None
+            ):
+                brake = values[brake_channel]
+            self._overlays["pedal"].set_throttle(throttle)
+            self._overlays["pedal"].set_brake(brake)
+
+        if "gps" in self._overlays and self._overlay_enabled["gps"]:
+            self._overlays["gps"].set_current_time(time)
+
+    def _on_channel_toggled(self, name, state):
+        if state == Qt.CheckState.Checked.value:
+            self._add_plot_channel(name)
+        else:
+            self._remove_plot_channel(name)
+
+    def _add_plot_channel(self, name):
+        channel_name = self._channel_map.get(name)
+        if not channel_name:
+            return
+
+        channel = self._telemetry_data.get_channel(channel_name)
+        if channel is None:
+            return
+
+        time_array = channel.get_time_array()
+        color = CHANNEL_COLORS.get(name, (255, 255, 255))
+
+        self._multi_plot.add_channel(name, channel.data, time_array, color)
+
+    def _remove_plot_channel(self, name):
+        self._multi_plot.remove_channel(name)
+
+    def _on_overlay_toggled(self, key, state):
+        self._overlay_enabled[key] = state == Qt.CheckState.Checked.value
+        if key in self._overlays:
+            self._overlays[key].setVisible(self._overlay_enabled[key])
+
+    def _on_plot_time_clicked(self, time):
+        video_time = time - self._sync_offset
+        self._video_player.seek(max(0, video_time))
 
     def load_ld_file(self, file_path=None):
         if file_path is None:
@@ -238,24 +410,124 @@ class MainWindow(QMainWindow):
             self._update_status()
 
     def parse_data(self):
-        if self._ld_path:
-            from models.telemetry_data import TelemetryData
+        if not self._ld_path:
+            return
 
-            self._telemetry_data = TelemetryData()
-            self._telemetry_data.load_from_ld(self._ld_path)
-            channels = self._telemetry_data.get_channel_names()
-            self._settings_panel.set_channels(channels)
-            self._update_status()
+        from models.telemetry_data import TelemetryData
+
+        self._telemetry_data = TelemetryData()
+        self._telemetry_data.load_from_ld(self._ld_path)
+
+        self._map_channels()
+        self._setup_gps_track()
+        self._update_channel_checkboxes()
+        self._update_info_panel()
+        self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+        self._update_status()
+
+    def _map_channels(self):
+        self._channel_map = {}
+        available = self._telemetry_data.get_channel_names()
+        available_lower = {name.lower(): name for name in available}
+
+        for display_name, patterns in CHANNEL_PATTERNS.items():
+            for pattern in patterns:
+                for lower_name, orig_name in available_lower.items():
+                    if pattern in lower_name:
+                        self._channel_map[display_name] = orig_name
+                        break
+                if display_name in self._channel_map:
+                    break
+
+        for name in available:
+            lower = name.lower()
+            for display_name in self._channel_map:
+                if display_name not in self._channel_map.values():
+                    continue
+            if name not in self._channel_map.values():
+                for key, patterns in CHANNEL_PATTERNS.items():
+                    if key not in self._channel_map:
+                        for p in patterns:
+                            if p in lower:
+                                self._channel_map[key] = name
+                                break
+
+    def _setup_gps_track(self):
+        lat_channel = self._channel_map.get("GPS_Lat")
+        lon_channel = self._channel_map.get("GPS_Lon")
+
+        if lat_channel and lon_channel:
+            lat_data = self._telemetry_data.get_channel(lat_channel)
+            lon_data = self._telemetry_data.get_channel(lon_channel)
+
+            if lat_data and lon_data:
+                time_array = lat_data.get_time_array()
+                self._overlays["gps"].set_track_data(
+                    lat_data.data, lon_data.data, time_array
+                )
+                self._overlay_checkboxes["gps"].setEnabled(True)
+            else:
+                self._overlay_checkboxes["gps"].setEnabled(False)
+                self._overlays["gps"].setVisible(False)
+                self._overlay_enabled["gps"] = False
+        else:
+            self._overlay_checkboxes["gps"].setEnabled(False)
+            self._overlays["gps"].setVisible(False)
+            self._overlay_enabled["gps"] = False
+
+    def _update_channel_checkboxes(self):
+        for name in self._available_channels:
+            mapped = self._channel_map.get(name)
+            cb = self._channel_checkboxes.get(name)
+            if cb:
+                cb.setEnabled(mapped is not None)
+                if mapped is None:
+                    cb.setChecked(False)
+
+    def _update_info_panel(self):
+        if self._telemetry_data is None:
+            self._info_label.setText("No data loaded")
+            return
+
+        lines = []
+        lines.append(f"Duration: {self._telemetry_data.duration:.1f}s")
+        lines.append(f"Channels: {len(self._telemetry_data.get_channel_names())}")
+
+        metadata = self._telemetry_data.metadata
+        if metadata.get("driver"):
+            lines.append(f"Driver: {metadata['driver']}")
+        if metadata.get("vehicle"):
+            lines.append(f"Vehicle: {metadata['vehicle']}")
+        if metadata.get("venue"):
+            lines.append(f"Venue: {metadata['venue']}")
+
+        self._info_label.setText("\n".join(lines))
 
     def sync_telemetry(self):
-        pass
+        from PyQt6.QtWidgets import QInputDialog
+
+        current_time = self._video_player.current_time
+        value, ok = QInputDialog.getDouble(
+            self,
+            "Sync Telemetry",
+            "Enter telemetry time at current video position (seconds):",
+            current_time,
+            0,
+            self._telemetry_data.duration if self._telemetry_data else 3600,
+            3,
+        )
+        if ok:
+            self._sync_offset = value - current_time
+            self._update_status()
 
     def export_video(self):
         file_path, _ = QFileDialog.getSaveFileName(
             self, "Export Video", "", "MP4 Files (*.mp4);;All Files (*)"
         )
         if file_path:
-            pass
+            from PyQt6.QtWidgets import QMessageBox
+
+            QMessageBox.information(self, "Export", "Video export not yet implemented")
 
     def _update_status(self):
         parts = []
@@ -268,5 +540,5 @@ class MainWindow(QMainWindow):
 
             parts.append(f"Video: {os.path.basename(self._video_path)}")
         if self._sync_offset != 0:
-            parts.append(f"Sync: {self._sync_offset:.3f}s")
+            parts.append(f"Sync: {self._sync_offset:+.3f}s")
         self._status_label.setText(" | ".join(parts) if parts else "No files loaded")

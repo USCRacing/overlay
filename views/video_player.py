@@ -10,10 +10,18 @@ from PyQt6.QtWidgets import (
     QGraphicsProxyWidget,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl, QPointF
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
+
+
+OVERLAY_POSITIONS = {
+    "rpm": (20, 20),
+    "gg": (20, 160),
+    "pedal": (20, 360),
+    "gps": (20, 600),
+}
 
 
 class VideoPlayer(QWidget):
@@ -24,7 +32,8 @@ class VideoPlayer(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._video_path = None
-        self._overlays = []
+        self._overlays = {}
+        self._overlay_keys = []
         self._setup_ui()
         self._setup_media_player()
         self.setMinimumSize(640, 360)
@@ -140,8 +149,11 @@ class VideoPlayer(QWidget):
         return f"{mins:02d}:{secs:02d}"
 
     def _update_overlay_positions(self):
-        for overlay, proxy in self._overlays:
-            pass
+        view_rect = self._view.rect()
+        for key, (widget, proxy) in self._overlays.items():
+            pos = OVERLAY_POSITIONS.get(key, (0, 0))
+            proxy.setPos(QPointF(pos[0], pos[1]))
+            widget.show()
 
     @property
     def video_path(self):
@@ -187,20 +199,32 @@ class VideoPlayer(QWidget):
     def get_frame_at_time(self, time):
         return QImage()
 
-    def add_overlay(self, widget):
+    def add_overlay(self, widget, key=None):
         proxy = QGraphicsProxyWidget()
         proxy.setWidget(widget)
         self._scene.addItem(proxy)
-        self._overlays.append((widget, proxy))
+
+        if key is None:
+            key = f"overlay_{len(self._overlays)}"
+
+        self._overlays[key] = (widget, proxy)
+        self._overlay_keys.append(key)
         self._update_overlay_positions()
 
     def remove_overlay(self, widget):
-        for i, (w, proxy) in enumerate(self._overlays):
+        for key, (w, proxy) in list(self._overlays.items()):
             if w is widget:
                 self._scene.removeItem(proxy)
-                self._overlays.pop(i)
+                del self._overlays[key]
+                if key in self._overlay_keys:
+                    self._overlay_keys.remove(key)
                 widget.setParent(None)
                 break
+
+    def get_overlay(self, key):
+        if key in self._overlays:
+            return self._overlays[key][0]
+        return None
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
