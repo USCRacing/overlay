@@ -1,0 +1,123 @@
+from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import Qt
+import pyqtgraph as pg
+import numpy as np
+
+
+class GPSTrack(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._lat_data = None
+        self._lon_data = None
+        self._time_data = None
+        self._current_time = 0
+        self._time_window = 10
+        self._ref_lat = None
+        self._ref_lon = None
+
+        layout = pg.GraphicsLayoutWidget(self)
+        layout.setBackground("#1a1a1a")
+
+        self._plot = layout.addPlot()
+        self._plot.setAspectLocked(ratio=1)
+        self._plot.setMouseEnabled(x=False, y=False)
+        self._plot.setMenuEnabled(False)
+        self._plot.hideButtons()
+        self._plot.hideAxis("left")
+        self._plot.hideAxis("bottom")
+
+        self._track_line = pg.PlotDataItem(pen=pg.mkPen("#ffffff", width=2))
+        self._plot.addItem(self._track_line)
+
+        self._current_pos = pg.ScatterPlotItem(
+            size=12, pen=None, brush=pg.mkBrush("#e74c3c")
+        )
+        self._plot.addItem(self._current_pos)
+
+        self.setLayout(pg.QtWidgets.QVBoxLayout())
+        self.layout().addWidget(layout)
+        self.layout().setContentsMargins(0, 0, 0, 0)
+        self.setMinimumSize(200, 200)
+        self.setStyleSheet("background-color: #1a1a1a;")
+
+    def set_track_data(self, lat_array, lon_array, time_array=None):
+        self._lat_data = np.array(lat_array)
+        self._lon_data = np.array(lon_array)
+
+        if time_array is not None:
+            self._time_data = np.array(time_array)
+        else:
+            self._time_data = np.arange(len(lat_array))
+
+        if len(self._lat_data) > 0:
+            self._ref_lat = self._lat_data[0]
+            self._ref_lon = self._lon_data[0]
+
+        self._update_display()
+
+    def set_current_time(self, time):
+        self._current_time = time
+        self._update_display()
+
+    def set_time_window(self, seconds):
+        self._time_window = seconds
+        self._update_display()
+
+    def _update_display(self):
+        if self._lat_data is None or len(self._lat_data) == 0:
+            return
+
+        if self._time_data is None:
+            return
+
+        window_start = self._current_time - self._time_window
+        window_end = self._current_time + self._time_window
+
+        mask = (self._time_data >= window_start) & (self._time_data <= window_end)
+
+        visible_lat = self._lat_data[mask]
+        visible_lon = self._lon_data[mask]
+        visible_time = self._time_data[mask]
+
+        if len(visible_lat) == 0:
+            self._track_line.setData(x=[], y=[])
+            self._current_pos.setData(x=[], y=[])
+            return
+
+        x = visible_lon - self._ref_lon
+        y = visible_lat - self._ref_lat
+
+        x = x * 111000 * np.cos(np.radians(self._ref_lat))
+        y = y * 111000
+
+        self._track_line.setData(x=x, y=y)
+
+        current_mask = np.abs(visible_time - self._current_time) < 0.1
+        current_indices = np.where(current_mask)[0]
+
+        if len(current_indices) > 0:
+            idx = current_indices[0]
+            self._current_pos.setData(x=[x[idx]], y=[y[idx]])
+        elif len(x) > 0:
+            time_diffs = np.abs(visible_time - self._current_time)
+            closest_idx = np.argmin(time_diffs)
+            self._current_pos.setData(x=[x[closest_idx]], y=[y[closest_idx]])
+
+        if len(x) > 0:
+            margin = 10
+            x_min, x_max = x.min(), x.max()
+            y_min, y_max = y.min(), y.max()
+
+            x_range = x_max - x_min
+            y_range = y_max - y_min
+            max_range = max(x_range, y_range, 20)
+
+            x_center = (x_min + x_max) / 2
+            y_center = (y_min + y_max) / 2
+
+            self._plot.setXRange(
+                x_center - max_range / 2 - margin, x_center + max_range / 2 + margin
+            )
+            self._plot.setYRange(
+                y_center - max_range / 2 - margin, y_center + max_range / 2 + margin
+            )
