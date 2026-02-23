@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve
+from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, pyqtProperty
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath
 import math
 
@@ -12,7 +12,7 @@ class RpmGauge(QWidget):
         self._max_rpm = 15000
         self._start_angle = 135
         self._span_angle = -270
-        self._animation = QPropertyAnimation(self, b"rpm")
+        self._animation = QPropertyAnimation(self, b"rpmValue")
         self._animation.setDuration(100)
         self._animation.setEasingCurve(QEasingCurve.Type.Linear)
         self.setMinimumSize(200, 120)
@@ -26,6 +26,15 @@ class RpmGauge(QWidget):
         self.update()
 
     rpm = property(get_rpm, set_rpm_property)
+
+    @pyqtProperty(float)
+    def rpmValue(self):
+        return self._rpm
+
+    @rpmValue.setter
+    def rpmValue(self, value):
+        self._rpm = value
+        self.update()
 
     def set_rpm(self, value):
         self._target_rpm = max(0, min(value, self._max_rpm))
