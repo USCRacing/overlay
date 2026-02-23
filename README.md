@@ -1,112 +1,72 @@
-# Telemetry Video Overlay
+# Telemetry Overlay Application
 
-Parse MoTeC `.ld` telemetry, preview overlays in the browser, and render MP4 overlays via Remotion.
+A PyQt6-based desktop application for parsing MoTeC `.ld` telemetry files and overlaying real-time telemetry data onto video recordings.
 
-## Architecture
+## Features
 
-- `telemetry-service` (FastAPI, port `8001`)
-  - Reads `.ld` files and normalizes telemetry into a shared response shape.
-  - GPS track and samples are generated here.
-- `frontend` (React + Konva)
-  - Uploads `.ld` files, previews overlays, edits layout.
-  - Port `5173` in dev, `8080` in Docker.
-- `render-service` (Node + Remotion, port `8002`)
-  - Renders overlay-only MP4s using the same telemetry data.
-- `packages/telemetry-core`
-  - Shared interpolation utilities and telemetry types.
+- Parse MoTeC LD telemetry files with GPS support
+- Visualize telemetry data:
+  - **RPM Gauge**: Semicircular tachometer with color-coded zones (blue/green/yellow/red)
+  - **G-G Diagram**: Lateral and longitudinal G-force scatter plot with trail history
+  - **Pedal Bars**: Throttle and brake position indicators
+  - **GPS Track**: Track map showing current position ± 10 seconds
+- Video player with overlay support
+- Drag-and-drop overlay positioning
+- Video export with overlays (MP4/H.264)
+- Variable playback speed (0.5x - 2.0x)
+- Time synchronization between video and telemetry
 
-## Data Flow
+## Installation
 
-1. Frontend uploads `.ld` to `telemetry-service`.
-2. Telemetry service parses, resamples, and returns:
-   - `samples` (time-aligned objects, used for GPS and per-frame values)
-   - `track` (normalized GPS track)
-   - `channels` (metadata)
-   - `timebase` + `series` (optional per-channel series for graphs)
-3. Frontend previews overlay using `telemetry-core` interpolation.
-4. Render service receives a slim telemetry payload and produces MP4.
+```bash
+pip install -r requirements.txt
+```
 
-## Telemetry Parsing (Correct Implementation)
+## Usage
 
-The `.ld` file is small on disk but expands in memory when resampled to a fixed rate and converted to Python lists. To keep RAM and CPU bounded while preserving GPS:
+```bash
+python main.py
+```
 
-- Always resample to a fixed rate (`downsample` query param). Lower values reduce memory and CPU.
-- Only build `series` for channels that the UI needs. GPS does not require full series.
-- Keep `samples` as the primary source for GPS/preview. `series` is only for widget graphs.
+Command line options:
+```bash
+python main.py --ld-file path/to/data.ld --video-file path/to/video.mp4
+```
 
-The parser already supports modes that reflect the correct approach:
+## Project Structure
 
-- `series=core` (default for frontend): only the channels used by the default widgets.
-- `series=all`: full per-channel series (largest memory use).
-- `series=none`: no per-channel series (smallest memory use).
+```
+├── main.py              # Entry point
+├── config.py            # Application configuration
+├── parsers/
+│   ├── ldparser.py      # MoTeC LD file parser
+│   └── gps_parser.py    # GPS coordinate utilities
+├── models/
+│   ├── telemetry_data.py
+│   └── channel.py
+├── widgets/
+│   ├── rpm_gauge.py     # Tachometer widget
+│   ├── gg_diagram.py    # G-force diagram
+│   ├── pedal_bar.py     # Throttle/brake bars
+│   ├── gps_track.py     # GPS track map
+│   └── channel_plot.py  # Time-series plot
+├── views/
+│   ├── main_window.py   # Main application window
+│   ├── video_player.py  # Video player with overlays
+│   └── settings_panel.py # Overlay settings drawer
+├── controllers/
+│   ├── data_controller.py
+│   └── playback_controller.py
+└── utils/
+    ├── math_utils.py
+    └── video_exporter.py
+```
 
-## API
+## Requirements
 
-Telemetry service:
-
-- `GET /api/health`
-- `POST /api/telemetry/parse`
-  - Multipart form: `file` (a `.ld` file)
-  - Query params:
-    - `downsample` (1-120, default `120`)
-    - `series` (`all` | `core` | `none`, default `all`)
-
-Render service:
-
-- `POST /api/render`
-  - JSON body:
-    - `fps`
-    - `durationInFrames`
-    - `props.videoSrc`
-    - `props.telemetry`
-    - `props.layout`
-    - `props.offset`
-
-## Quick Start (Local)
-
-From `overlay/`:
-
-1. Install workspace dependencies:
-   - `npm install`
-2. Start telemetry service:
-   - `cd telemetry-service`
-   - `pip install -r requirements.txt`
-   - `uvicorn app.main:app --reload --host 0.0.0.0 --port 8001`
-3. Start frontend:
-   - `npm run -w frontend dev`
-4. Start render service:
-   - `npm run -w render-service dev`
-
-## Docker
-
-From `overlay/`:
-
-- `docker compose up --build`
-
-Services:
-
-- Frontend: `http://localhost:8080`
-- Telemetry: `http://localhost:8001`
-- Render: `http://localhost:8002`
-
-## Performance Guidance
-
-If you hit OOM or high CPU during parse:
-
-- Lower `downsample` (e.g., `30` or `10`).
-- Use `series=core` or `series=none` unless you need all channels.
-- Keep `.ld` parsing in the telemetry service and only return the fields you actually render.
-
-## Telemetry Parser Notes
-
-`telemetry-service/app/ld_processor.py` loads a parser module in this order:
-
-1. `LD_PARSER_PATH` env var (absolute path to `ldparser.py`)
-2. `telemetry-service/app/ldparser.py`
-3. `moteci2/ldparser.py` in parent directories
-
-## Troubleshooting
-
-- Exit code `137` means OOM. Reduce `downsample` or avoid `series=all`.
-- If GPS is missing, confirm the `.ld` file has valid `lat/lng` channels.
-- If the frontend shows no channels, ensure `telemetry-service` is reachable on `8001`.
+- Python 3.10+
+- PyQt6
+- pyqtgraph
+- numpy
+- opencv-python
+- ffmpeg-python
