@@ -10,8 +10,8 @@ from PyQt6.QtWidgets import (
     QGraphicsProxyWidget,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-from PyQt6.QtGui import QImage
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl
+from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
 
@@ -37,7 +37,7 @@ class VideoPlayer(QWidget):
         self._scene = QGraphicsScene(self)
         self._view = QGraphicsView(self._scene)
         self._view.setStyleSheet("background-color: #1a1a1a;")
-        self._view.setRenderHint(self._view.RenderHint.Antialiasing)
+        self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setSizePolicy(
@@ -165,7 +165,7 @@ class VideoPlayer(QWidget):
 
     def load_video(self, path):
         self._video_path = path
-        self._player.setSource(path)
+        self._player.setSource(QUrl.fromLocalFile(path))
         self._player.stop()
 
     def play(self):
@@ -205,6 +205,6 @@ class VideoPlayer(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._video_item:
-            view_size = self._view.size()
+            view_size = QSizeF(self._view.size())
             self._video_item.setSize(view_size)
         self._update_overlay_positions()

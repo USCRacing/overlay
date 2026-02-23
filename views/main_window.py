@@ -19,14 +19,18 @@ from .settings_panel import SettingsPanel
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, config=None):
         super().__init__()
+        self._config = config
         self._telemetry_data = None
         self._video_path = None
         self._ld_path = None
         self._sync_offset = 0.0
         self._setup_ui()
-        self.setMinimumSize(1400, 900)
+        if config:
+            self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
+        else:
+            self.setMinimumSize(1400, 900)
 
     def _setup_ui(self):
         self.setWindowTitle("Telemetry Overlay")
@@ -92,23 +96,23 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
         ld_button = QPushButton("LD File...")
-        ld_button.clicked.connect(self.load_ld_file)
+        ld_button.clicked.connect(lambda: self.load_ld_file())
         toolbar.addWidget(ld_button)
 
         video_button = QPushButton("Video File...")
-        video_button.clicked.connect(self.load_video_file)
+        video_button.clicked.connect(lambda: self.load_video_file())
         toolbar.addWidget(video_button)
 
         parse_button = QPushButton("Parse")
-        parse_button.clicked.connect(self.parse_data)
+        parse_button.clicked.connect(lambda: self.parse_data())
         toolbar.addWidget(parse_button)
 
         sync_button = QPushButton("Sync")
-        sync_button.clicked.connect(self.sync_telemetry)
+        sync_button.clicked.connect(lambda: self.sync_telemetry())
         toolbar.addWidget(sync_button)
 
         export_button = QPushButton("Export")
-        export_button.clicked.connect(self.export_video)
+        export_button.clicked.connect(lambda: self.export_video())
         toolbar.addWidget(export_button)
 
         central_widget = QWidget()
@@ -211,21 +215,23 @@ class MainWindow(QMainWindow):
     def _on_channel_toggled(self, state):
         pass
 
-    def load_ld_file(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "Open Telemetry File", "", "LD Files (*.ld);;All Files (*)"
-        )
+    def load_ld_file(self, file_path=None):
+        if file_path is None:
+            file_path, _ = QFileDialog.getOpenFileName(
+                self, "Open Telemetry File", "", "LD Files (*.ld);;All Files (*)"
+            )
         if file_path:
             self._ld_path = file_path
             self._update_status()
 
-    def load_video_file(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open Video File",
-            "",
-            "Video Files (*.mp4 *.avi *.mov *.mkv);;All Files (*)",
-        )
+    def load_video_file(self, file_path=None):
+        if file_path is None:
+            file_path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Open Video File",
+                "",
+                "Video Files (*.mp4 *.avi *.mov *.mkv);;All Files (*)",
+            )
         if file_path:
             self._video_path = file_path
             self._video_player.load_video(file_path)

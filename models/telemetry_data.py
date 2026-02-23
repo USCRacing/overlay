@@ -7,6 +7,7 @@ class TelemetryData:
         self._channels = {}
         self._metadata = {}
         self._duration = 0.0
+        self._ld_data = None
 
     @property
     def channels(self):
@@ -21,37 +22,37 @@ class TelemetryData:
         return self._duration
 
     def load_from_ld(self, filepath):
-        from ldparser import ldfile
+        import sys
+        import os
 
-        ld = ldfile(filepath)
+        sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+        from parsers.ldparser import ldData
+
+        self._ld_data = ldData.fromfile(filepath)
+
         self._metadata = {
             "filepath": filepath,
-            "version": getattr(ld, "version", None),
-            "created": getattr(ld, "created", None),
+            "driver": getattr(self._ld_data.head, "driver", None),
+            "vehicle": getattr(self._ld_data.head, "vehicleid", None),
+            "venue": getattr(self._ld_data.head, "venue", None),
+            "datetime": getattr(self._ld_data.head, "datetime", None),
         }
 
-        for channel in ld.channels:
-            freq = (
-                1.0 / channel.attrib.frequency
-                if hasattr(channel, "attrib")
-                and hasattr(channel.attrib, "frequency")
-                and channel.attrib.frequency > 0
-                else None
-            )
-            unit = (
-                channel.attrib.unit
-                if hasattr(channel, "attrib") and hasattr(channel.attrib, "unit")
-                else None
-            )
+        for chan in self._ld_data.channs:
+            try:
+                data = chan.data
+            except (ValueError, AttributeError):
+                continue
 
-            ch = Channel(
-                name=channel.name, data=channel.data, unit=unit, frequency=freq
-            )
-            self._channels[channel.name] = ch
+            freq = chan.freq if hasattr(chan, "freq") and chan.freq > 0 else 100
+            unit = chan.unit if hasattr(chan, "unit") else None
+
+            ch = Channel(name=chan.name, data=data, unit=unit, frequency=freq)
+            self._channels[chan.name] = ch
 
         if self._channels:
             first_channel = next(iter(self._channels.values()))
-            if first_channel.frequency:
+            if first_channel.frequency and first_channel.frequency > 0:
                 self._duration = len(first_channel.data) / first_channel.frequency
 
     def get_channel(self, name):
