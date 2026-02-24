@@ -14,8 +14,9 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QFrame,
     QLineEdit,
+    QStackedWidget,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
@@ -67,6 +68,86 @@ CHANNEL_PATTERNS = {
 }
 
 
+class OverlayAdapter:
+    def __init__(self, key, widget, video_player):
+        self._key = key
+        self._widget = widget
+        self._video_player = video_player
+        self._channel = None
+
+    @property
+    def enabled(self):
+        return self._widget.isVisible()
+
+    @property
+    def position(self):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        if proxy is None:
+            return (0.0, 0.0)
+        bounds = self._video_player.get_video_scene_rect()
+        size = (
+            self._widget.size()
+            if self._widget.size().isValid()
+            else self._widget.sizeHint()
+        )
+        available_w = max(1.0, bounds.width() - size.width())
+        available_h = max(1.0, bounds.height() - size.height())
+        pos = proxy.pos()
+        x = (pos.x() - bounds.left()) / available_w
+        y = (pos.y() - bounds.top()) / available_h
+        return (max(0.0, min(1.0, x)), max(0.0, min(1.0, y)))
+
+    @property
+    def scale(self):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        return proxy.scale() if proxy is not None else 1.0
+
+    @property
+    def opacity(self):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        return proxy.opacity() if proxy is not None else 1.0
+
+    @property
+    def channel(self):
+        return self._channel
+
+    def set_enabled(self, enabled):
+        self._widget.setVisible(enabled)
+        self._video_player.refresh_overlay_visibility()
+
+    def set_position(self, x, y):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        if proxy is None:
+            return
+        bounds = self._video_player.get_video_scene_rect()
+        size = (
+            self._widget.size()
+            if self._widget.size().isValid()
+            else self._widget.sizeHint()
+        )
+        available_w = max(0.0, bounds.width() - size.width())
+        available_h = max(0.0, bounds.height() - size.height())
+        x = max(0.0, min(1.0, x))
+        y = max(0.0, min(1.0, y))
+        pos = QPointF(bounds.left() + available_w * x, bounds.top() + available_h * y)
+        self._video_player.set_overlay_position(self._key, pos)
+
+    def set_scale(self, scale):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        if proxy is None:
+            return
+        proxy.setScale(scale)
+
+    def set_opacity(self, opacity):
+        proxy = self._video_player.get_overlay_proxy(self._key)
+        if proxy is None:
+            return
+        proxy.setOpacity(opacity)
+
+    def set_channel(self, channel_name):
+        self._channel = channel_name
+
+
 class MainWindow(QMainWindow):
     def __init__(self, config=None):
         super().__init__()
@@ -78,6 +159,8 @@ class MainWindow(QMainWindow):
         self._channel_map = {}
         self._time_array = None
         self._overlays = {}
+        self._edit_overlay_key = None
+        self._edit_original_pos = None
         self._overlay_enabled = {
             "rpm": True,
             "gg": True,
@@ -187,10 +270,6 @@ class MainWindow(QMainWindow):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        self._settings_panel = SettingsPanel()
-        self._settings_panel.setVisible(False)
-        main_layout.addWidget(self._settings_panel)
-
         content_splitter = QSplitter(Qt.Orientation.Horizontal)
         content_splitter.setHandleWidth(2)
 
@@ -226,28 +305,42 @@ class MainWindow(QMainWindow):
         right_layout.setContentsMargins(8, 8, 8, 8)
         right_layout.setSpacing(8)
 
-        overlays_label = QLabel("Overlays")
-        overlays_label.setStyleSheet("font-size: 14px; font-weight: bold;")
-        right_layout.addWidget(overlays_label)
+        self._right_stack = QStackedWidget()
+        right_layout.addWidget(self._right_stack)
 
-        overlays_group = QGroupBox("Toggle Overlays")
+        self._default_panel = QWidget()
+        default_layout = QVBoxLayout(self._default_panel)
+        default_layout.setContentsMargins(0, 0, 0, 0)
+        default_layout.setSpacing(8)
+
+        overlays_group = QGroupBox("Overlays")
         overlays_toggle_layout = QVBoxLayout(overlays_group)
 
         self._overlay_checkboxes = {}
+        self._overlay_edit_buttons = {}
         for name, key in [
             ("RPM Gauge", "rpm"),
             ("G-G Diagram", "gg"),
             ("Pedal Bars", "pedal"),
             ("GPS Track", "gps"),
         ]:
+            row = QHBoxLayout()
             cb = QCheckBox(name)
             cb.setChecked(True)
             cb.stateChanged.connect(
                 lambda state, k=key: self._on_overlay_toggled(k, state)
             )
+            edit_button = QPushButton("Edit")
+            edit_button.clicked.connect(
+                lambda _checked, k=key: self._start_overlay_edit(k)
+            )
             self._overlay_checkboxes[key] = cb
-            overlays_toggle_layout.addWidget(cb)
-        right_layout.addWidget(overlays_group)
+            self._overlay_edit_buttons[key] = edit_button
+            row.addWidget(cb)
+            row.addStretch()
+            row.addWidget(edit_button)
+            overlays_toggle_layout.addLayout(row)
+        default_layout.addWidget(overlays_group)
 
         info_group = QGroupBox("Session Info")
         info_layout = QVBoxLayout(info_group)
@@ -258,7 +351,7 @@ class MainWindow(QMainWindow):
         self._info_toggle_button = QPushButton("Less Info")
         self._info_toggle_button.clicked.connect(self._toggle_info)
         info_layout.addWidget(self._info_toggle_button)
-        right_layout.addWidget(info_group)
+        default_layout.addWidget(info_group)
 
         self._channels_group = QGroupBox("Channels")
         channels_layout = QVBoxLayout(self._channels_group)
@@ -295,7 +388,31 @@ class MainWindow(QMainWindow):
 
         self._channel_checkboxes = {}
         self._all_channel_names = []
-        right_layout.addWidget(self._channels_group, stretch=1)
+        default_layout.addWidget(self._channels_group, stretch=1)
+
+        self._right_stack.addWidget(self._default_panel)
+
+        self._edit_panel = QWidget()
+        edit_layout = QVBoxLayout(self._edit_panel)
+        edit_layout.setContentsMargins(0, 0, 0, 0)
+        edit_layout.setSpacing(8)
+
+        self._settings_panel = SettingsPanel()
+        self._settings_panel.set_toggle_visible(False)
+        edit_layout.addWidget(self._settings_panel, stretch=1)
+
+        edit_buttons_layout = QHBoxLayout()
+        self._edit_back_button = QPushButton("Back")
+        self._edit_back_button.clicked.connect(self._cancel_overlay_edit)
+        self._edit_save_button = QPushButton("Save")
+        self._edit_save_button.clicked.connect(self._save_overlay_edit)
+        edit_buttons_layout.addWidget(self._edit_back_button)
+        edit_buttons_layout.addStretch()
+        edit_buttons_layout.addWidget(self._edit_save_button)
+        edit_layout.addLayout(edit_buttons_layout)
+
+        self._right_stack.addWidget(self._edit_panel)
+        self._right_stack.setCurrentWidget(self._default_panel)
 
         content_splitter.addWidget(right_widget)
         content_splitter.setSizes([1100, 300])
@@ -316,7 +433,7 @@ class MainWindow(QMainWindow):
         self._overlays["gps"] = GPSTrack()
 
         for key, widget in self._overlays.items():
-            widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+            widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             widget.setVisible(self._overlay_enabled.get(key, True))
             self._video_player.add_overlay(widget, key)
         self._video_player.refresh_overlay_visibility()
@@ -416,6 +533,38 @@ class MainWindow(QMainWindow):
         if key in self._overlays:
             self._overlays[key].setVisible(self._overlay_enabled[key])
         self._video_player.refresh_overlay_visibility()
+        if key in self._overlay_edit_buttons:
+            self._overlay_edit_buttons[key].setEnabled(self._overlay_enabled[key])
+        if not self._overlay_enabled[key] and self._edit_overlay_key == key:
+            self._cancel_overlay_edit()
+
+    def _start_overlay_edit(self, key):
+        if key not in self._overlays or not self._overlay_enabled.get(key, False):
+            return
+        self._edit_overlay_key = key
+        proxy = self._video_player.get_overlay_proxy(key)
+        self._edit_original_pos = proxy.pos() if proxy is not None else None
+        adapter = OverlayAdapter(key, self._overlays[key], self._video_player)
+        self._settings_panel.set_overlay(adapter)
+        self._video_player.set_overlay_edit_mode(key, True)
+        self._right_stack.setCurrentWidget(self._edit_panel)
+
+    def _save_overlay_edit(self):
+        self._exit_overlay_edit(save=True)
+
+    def _cancel_overlay_edit(self):
+        if self._edit_overlay_key and self._edit_original_pos is not None:
+            self._video_player.set_overlay_position(
+                self._edit_overlay_key, self._edit_original_pos
+            )
+        self._exit_overlay_edit(save=False)
+
+    def _exit_overlay_edit(self, save):
+        self._video_player.set_overlay_edit_mode(None, False)
+        self._settings_panel.set_overlay(None)
+        self._edit_overlay_key = None
+        self._edit_original_pos = None
+        self._right_stack.setCurrentWidget(self._default_panel)
 
     def _on_plot_time_clicked(self, time):
         video_time = time - self._sync_offset
@@ -524,12 +673,18 @@ class MainWindow(QMainWindow):
                     lat_data.data, lon_data.data, time_array
                 )
                 self._overlay_checkboxes["gps"].setEnabled(True)
+                if "gps" in self._overlay_edit_buttons:
+                    self._overlay_edit_buttons["gps"].setEnabled(True)
             else:
                 self._overlay_checkboxes["gps"].setEnabled(False)
+                if "gps" in self._overlay_edit_buttons:
+                    self._overlay_edit_buttons["gps"].setEnabled(False)
                 self._overlays["gps"].setVisible(False)
                 self._overlay_enabled["gps"] = False
         else:
             self._overlay_checkboxes["gps"].setEnabled(False)
+            if "gps" in self._overlay_edit_buttons:
+                self._overlay_edit_buttons["gps"].setEnabled(False)
             self._overlays["gps"].setVisible(False)
             self._overlay_enabled["gps"] = False
 

@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QGraphicsItem,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl, QPointF
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl, QPointF, QRectF
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
@@ -102,6 +102,7 @@ class VideoPlayer(QWidget):
         self._scene.addItem(self._video_item)
         self._player.setVideoOutput(self._video_item)
         self._video_item.nativeSizeChanged.connect(self._sync_video_layout)
+        self._player.mediaStatusChanged.connect(self._on_media_status_changed)
 
         self._player.positionChanged.connect(self._on_position_changed)
         self._player.durationChanged.connect(self._on_duration_changed)
@@ -150,6 +151,12 @@ class VideoPlayer(QWidget):
     def _update_time_label(self):
         self._update_time_label_at(self.current_time)
 
+    def _on_media_status_changed(self, status):
+        if status == QMediaPlayer.MediaStatus.LoadedMedia:
+            self._sync_video_layout()
+            self._player.play()
+            QTimer.singleShot(0, self._player.pause)
+
     def _sync_video_layout(self):
         if self._video_item is None:
             return
@@ -158,7 +165,7 @@ class VideoPlayer(QWidget):
             return
         self._video_item.setSize(view_size)
         self._video_item.setPos(0, 0)
-        bounds = self._video_item.boundingRect()
+        bounds = QRectF(QPointF(0, 0), view_size)
         self._scene.setSceneRect(bounds)
         self._view.setSceneRect(bounds)
         self._update_overlay_positions()
@@ -174,19 +181,7 @@ class VideoPlayer(QWidget):
         return f"{mins:02d}:{secs:02d}"
 
     def _update_overlay_positions(self):
-        video_scene_rect = None
-        if self._video_item is not None:
-            video_scene_rect = self._video_item.sceneBoundingRect()
-
-        if (
-            video_scene_rect is None
-            or video_scene_rect.width() < 1
-            or video_scene_rect.height() < 1
-        ):
-            view_scene_rect = self._view.mapToScene(
-                self._view.viewport().rect()
-            ).boundingRect()
-            video_scene_rect = view_scene_rect
+        video_scene_rect = self.get_video_scene_rect()
 
         video_top_left = video_scene_rect.topLeft()
         video_width = video_scene_rect.width()
@@ -198,7 +193,20 @@ class VideoPlayer(QWidget):
             proxy.setVisible(widget.isVisible())
 
             if key in self._overlay_user_positions:
-                proxy.setPos(self._overlay_user_positions[key])
+                stored_pos = self._overlay_user_positions[key]
+                widget.adjustSize()
+                size = widget.size() if widget.size().isValid() else widget.sizeHint()
+                width = size.width()
+                height = size.height()
+                min_x = video_top_left.x()
+                min_y = video_top_left.y()
+                max_x = video_top_left.x() + max(0, video_width - width)
+                max_y = video_top_left.y() + max(0, video_height - height)
+                clamped_pos = QPointF(
+                    min(max(stored_pos.x(), min_x), max_x),
+                    min(max(stored_pos.y(), min_y), max_y),
+                )
+                proxy.setPos(clamped_pos)
                 continue
 
             widget.adjustSize()
@@ -229,7 +237,7 @@ class VideoPlayer(QWidget):
                     default_positions["rpm"] = rpm_pos
                 x = rpm_pos.x() - width - padding_x
                 y = rpm_pos.y() + rpm_height - height
-                pos = QPointF(max(0, x), max(0, y))
+                pos = QPointF(x, y)
             else:
                 anchor = defaults.get("anchor", "top_left")
                 if anchor == "bottom_left":
@@ -264,6 +272,40 @@ class VideoPlayer(QWidget):
         for widget, proxy in self._overlays.values():
             proxy.setVisible(widget.isVisible())
 
+    def set_overlay_edit_mode(self, active_key=None, enabled=False):
+        for key, (widget, proxy) in self._overlays.items():
+            is_active = enabled and key == active_key
+            proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, is_active)
+            proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, is_active)
+            if not is_active:
+                proxy.setSelected(False)
+
+    def get_overlay_proxy(self, key):
+        if key in self._overlays:
+            return self._overlays[key][1]
+        return None
+
+    def set_overlay_position(self, key, pos):
+        proxy = self.get_overlay_proxy(key)
+        if proxy is None:
+            return
+        proxy.setPos(pos)
+        self._overlay_user_positions[key] = pos
+
+    def get_video_scene_rect(self):
+        if self._video_item is not None:
+            rect = self._video_item.sceneBoundingRect()
+            if rect.width() >= 1 and rect.height() >= 1:
+                return rect
+
+        view_rect = self._view.viewport().rect()
+        top_left = self._view.mapToScene(view_rect.topLeft())
+        bottom_right = self._view.mapToScene(view_rect.bottomRight())
+        rect = QRectF(top_left, bottom_right).normalized()
+        if rect.width() < 1 or rect.height() < 1:
+            rect = QRectF(QPointF(0, 0), QSizeF(view_rect.size()))
+        return rect
+
     @property
     def video_path(self):
         return self._video_path
@@ -288,6 +330,7 @@ class VideoPlayer(QWidget):
         self._video_path = path
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.stop()
+        self._overlay_user_positions = {}
         self._sync_video_layout()
 
     def play(self):
@@ -312,8 +355,8 @@ class VideoPlayer(QWidget):
     def add_overlay(self, widget, key=None):
         proxy = OverlayProxy()
         proxy.setWidget(widget)
-        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
-        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
+        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
         self._scene.addItem(proxy)
 
         if key is None:

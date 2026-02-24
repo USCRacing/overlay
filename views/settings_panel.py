@@ -189,6 +189,9 @@ class SettingsPanel(QWidget):
                 if item.widget() and item.widget() != self._toggle_button:
                     item.widget().show()
 
+    def set_toggle_visible(self, visible):
+        self._toggle_button.setVisible(visible)
+
     def set_overlay(self, overlay):
         self._overlay = overlay
         if overlay:
