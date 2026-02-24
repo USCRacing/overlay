@@ -1,4 +1,5 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
+from PyQt6.QtGui import QColor
 from PyQt6.QtCore import Qt
 import pyqtgraph as pg
 import numpy as np
@@ -14,15 +15,15 @@ class GGDiagram(QWidget):
         self._max_g = 2.0
 
         self._setup_ui()
-        self.setMinimumSize(200, 200)
-        self.setStyleSheet("background-color: #1a1a1a;")
+        self.setFixedSize(160, 160)
+        self.setStyleSheet("background-color: rgba(235, 235, 235, 90);")
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._graphics_widget = pg.GraphicsLayoutWidget()
-        self._graphics_widget.setBackground("#1a1a1a")
+        self._graphics_widget.setBackground(QColor(235, 235, 235, 90))
         layout.addWidget(self._graphics_widget)
 
         self._plot = self._graphics_widget.addPlot()
@@ -87,8 +88,7 @@ class GGDiagram(QWidget):
             n = len(self._trail)
             for i in range(n):
                 alpha = int(50 + 150 * (i / n))
-                color = pg.mkColor(f"rgba(255, 255, 255, {alpha})")
-                brushes.append(pg.mkBrush(color))
+                brushes.append(pg.mkBrush(QColor(255, 255, 255, alpha)))
 
             self._trail_scatter.setData(x=trail_x, y=trail_y, brush=brushes)
 

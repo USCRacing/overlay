@@ -29,3 +29,4 @@ ENV/
 .idea/
 .vscode/
 *.json
+.DS_Store

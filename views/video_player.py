@@ -60,6 +60,8 @@ class VideoPlayer(QWidget):
         self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._view.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._view.setDragMode(QGraphicsView.DragMode.NoDrag)
         self._view.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -75,7 +77,7 @@ class VideoPlayer(QWidget):
         controls_layout.addWidget(self._play_button)
 
         self._seek_slider = QSlider(Qt.Orientation.Horizontal)
-        self._seek_slider.setRange(0, 1000)
+        self._seek_slider.setRange(0, 0)
         self._seek_slider.setValue(0)
         self._seek_slider.sliderPressed.connect(self._on_slider_pressed)
         self._seek_slider.sliderReleased.connect(self._on_slider_released)
@@ -96,8 +98,10 @@ class VideoPlayer(QWidget):
         self._player.setAudioOutput(self._audio_output)
 
         self._video_item = QGraphicsVideoItem()
+        self._video_item.setPos(0, 0)
         self._scene.addItem(self._video_item)
         self._player.setVideoOutput(self._video_item)
+        self._video_item.nativeSizeChanged.connect(self._sync_video_layout)
 
         self._player.positionChanged.connect(self._on_position_changed)
         self._player.durationChanged.connect(self._on_duration_changed)
@@ -108,12 +112,13 @@ class VideoPlayer(QWidget):
         self._update_timer.timeout.connect(self._update_overlay_positions)
 
     def _on_position_changed(self, position):
-        if not self._slider_pressed and self.duration > 0:
-            self._seek_slider.setValue(int(position / self.duration * 1000))
+        if not self._slider_pressed:
+            self._seek_slider.setValue(int(position))
         self._update_time_label()
         self.position_changed.emit(self.current_time)
 
     def _on_duration_changed(self, duration):
+        self._seek_slider.setRange(0, max(0, int(duration)))
         self._update_time_label()
         self.duration_changed.emit(self.duration)
 
@@ -137,17 +142,26 @@ class VideoPlayer(QWidget):
 
     def _on_slider_released(self):
         self._slider_pressed = False
-        if self.duration > 0:
-            new_time = self._seek_slider.value() / 1000 * self.duration
-            self.seek(new_time)
+        self.seek(self._seek_slider.value() / 1000.0)
 
     def _on_slider_moved(self, value):
-        if self.duration > 0:
-            new_time = value / 1000 * self.duration
-            self._update_time_label_at(new_time)
+        self._update_time_label_at(value / 1000.0)
 
     def _update_time_label(self):
         self._update_time_label_at(self.current_time)
+
+    def _sync_video_layout(self):
+        if self._video_item is None:
+            return
+        view_size = QSizeF(self._view.viewport().size())
+        if view_size.width() < 1 or view_size.height() < 1:
+            return
+        self._video_item.setSize(view_size)
+        self._video_item.setPos(0, 0)
+        bounds = self._video_item.boundingRect()
+        self._scene.setSceneRect(bounds)
+        self._view.setSceneRect(bounds)
+        self._update_overlay_positions()
 
     def _update_time_label_at(self, time):
         current_str = self._format_time(time)
@@ -160,9 +174,23 @@ class VideoPlayer(QWidget):
         return f"{mins:02d}:{secs:02d}"
 
     def _update_overlay_positions(self):
-        view_rect = self._view.rect()
-        view_width = view_rect.width()
-        view_height = view_rect.height()
+        video_scene_rect = None
+        if self._video_item is not None:
+            video_scene_rect = self._video_item.sceneBoundingRect()
+
+        if (
+            video_scene_rect is None
+            or video_scene_rect.width() < 1
+            or video_scene_rect.height() < 1
+        ):
+            view_scene_rect = self._view.mapToScene(
+                self._view.viewport().rect()
+            ).boundingRect()
+            video_scene_rect = view_scene_rect
+
+        video_top_left = video_scene_rect.topLeft()
+        video_width = video_scene_rect.width()
+        video_height = video_scene_rect.height()
 
         default_positions = {}
 
@@ -195,8 +223,8 @@ class VideoPlayer(QWidget):
                 rpm_pos = default_positions.get("rpm")
                 if rpm_pos is None:
                     rpm_pos = QPointF(
-                        view_width - rpm_width - padding_x,
-                        view_height - rpm_height - padding_y,
+                        video_top_left.x() + video_width - rpm_width - padding_x,
+                        video_top_left.y() + video_height - rpm_height - padding_y,
                     )
                     default_positions["rpm"] = rpm_pos
                 x = rpm_pos.x() - width - padding_x
@@ -205,16 +233,32 @@ class VideoPlayer(QWidget):
             else:
                 anchor = defaults.get("anchor", "top_left")
                 if anchor == "bottom_left":
-                    pos = QPointF(padding_x, view_height - height - padding_y)
+                    pos = QPointF(
+                        video_top_left.x() + padding_x,
+                        video_top_left.y() + video_height - height - padding_y,
+                    )
                 elif anchor == "bottom_right":
                     pos = QPointF(
-                        view_width - width - padding_x, view_height - height - padding_y
+                        video_top_left.x() + video_width - width - padding_x,
+                        video_top_left.y() + video_height - height - padding_y,
                     )
                 else:
-                    pos = QPointF(padding_x, padding_y)
+                    pos = QPointF(
+                        video_top_left.x() + padding_x,
+                        video_top_left.y() + padding_y,
+                    )
 
-            default_positions[key] = pos
-            proxy.setPos(pos)
+            min_x = video_top_left.x()
+            min_y = video_top_left.y()
+            max_x = video_top_left.x() + max(0, video_width - width)
+            max_y = video_top_left.y() + max(0, video_height - height)
+            clamped_pos = QPointF(
+                min(max(pos.x(), min_x), max_x),
+                min(max(pos.y(), min_y), max_y),
+            )
+
+            default_positions[key] = clamped_pos
+            proxy.setPos(clamped_pos)
 
     def refresh_overlay_visibility(self):
         for widget, proxy in self._overlays.values():
@@ -244,6 +288,7 @@ class VideoPlayer(QWidget):
         self._video_path = path
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.stop()
+        self._sync_video_layout()
 
     def play(self):
         self._player.play()
@@ -302,7 +347,5 @@ class VideoPlayer(QWidget):
 
     def resizeEvent(self, a0):
         super().resizeEvent(a0)
-        if self._video_item:
-            view_size = QSizeF(self._view.size())
-            self._video_item.setSize(view_size)
+        self._sync_video_layout()
         self._update_overlay_positions()

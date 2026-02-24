@@ -15,8 +15,8 @@ class RpmGauge(QWidget):
         self._animation = QPropertyAnimation(self, b"rpmValue")
         self._animation.setDuration(100)
         self._animation.setEasingCurve(QEasingCurve.Type.Linear)
-        self.setMinimumSize(200, 120)
-        self.setStyleSheet("background-color: #1a1a1a;")
+        self.setFixedSize(180, 110)
+        self.setStyleSheet("background-color: rgba(235, 235, 235, 90);")
 
     def get_rpm(self):
         return self._rpm
@@ -57,7 +57,7 @@ class RpmGauge(QWidget):
         if radius < 50:
             radius = 50
 
-        painter.fillRect(self.rect(), QColor("#1a1a1a"))
+        painter.fillRect(self.rect(), QColor(235, 235, 235, 90))
 
         self._draw_zones(painter, center_x, center_y, radius)
         self._draw_ticks(painter, center_x, center_y, radius)

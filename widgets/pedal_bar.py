@@ -8,11 +8,11 @@ class PedalBar(QWidget):
         super().__init__(parent)
         self._throttle = 0
         self._brake = 0
-        self._bar_height = 200
-        self._bar_width = 40
-        self._gap = 10
-        self.setMinimumSize(100, 250)
-        self.setStyleSheet("background-color: #1a1a1a;")
+        self._bar_height = 140
+        self._bar_width = 30
+        self._gap = 8
+        self.setFixedSize(90, 190)
+        self.setStyleSheet("background-color: rgba(235, 235, 235, 90);")
 
     def set_throttle(self, value):
         self._throttle = max(0, min(100, value))
@@ -26,7 +26,7 @@ class PedalBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        painter.fillRect(self.rect(), QColor("#1a1a1a"))
+        painter.fillRect(self.rect(), QColor(235, 235, 235, 90))
 
         total_width = self._bar_width * 2 + self._gap
         start_x = (self.width() - total_width) // 2

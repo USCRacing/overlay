@@ -46,6 +46,7 @@ CHANNEL_PATTERNS = {
     "Steering": ["steering", "steer", "steer angle"],
     "LatG": [
         "ecu.y.acceleration",
+        "ecu.acceleration.y",
         "lat g",
         "lateral g",
         "acc g lat",
@@ -54,6 +55,7 @@ CHANNEL_PATTERNS = {
     ],
     "LonG": [
         "ecu.x.acceleration",
+        "ecu.acceleration.x",
         "lon g",
         "longitudinal g",
         "acc g long",
@@ -293,9 +295,7 @@ class MainWindow(QMainWindow):
 
         self._channel_checkboxes = {}
         self._all_channel_names = []
-        right_layout.addWidget(self._channels_group)
-
-        right_layout.addStretch()
+        right_layout.addWidget(self._channels_group, stretch=1)
 
         content_splitter.addWidget(right_widget)
         content_splitter.setSizes([1100, 300])
@@ -379,6 +379,10 @@ class MainWindow(QMainWindow):
                 and values[brake_channel] is not None
             ):
                 brake = values[brake_channel]
+            if throttle <= 1.5:
+                throttle *= 100
+            if brake <= 1.5:
+                brake *= 100
             self._overlays["pedal"].set_throttle(throttle)
             self._overlays["pedal"].set_brake(brake)
 
@@ -461,29 +465,48 @@ class MainWindow(QMainWindow):
         if self._telemetry_data is None:
             return
         available = self._telemetry_data.get_channel_names()
-        available_lower = {name.lower(): name for name in available}
+        self._all_channel_names = sorted(available, key=lambda v: v.lower())
 
-        for display_name, patterns in CHANNEL_PATTERNS.items():
+        preferred = {
+            "RPM": ["engine.speed", "engine speed", "rpm"],
+            "Throttle": ["throttle position", "throttle"],
+            "Brake": ["brake state", "brake"],
+            "LatG": [
+                "ecu.acceleration.y",
+                "ecu.y.acceleration",
+                "acc g lat",
+                "lateral g",
+                "lat g",
+            ],
+            "LonG": [
+                "ecu.acceleration.x",
+                "ecu.x.acceleration",
+                "acc g long",
+                "longitudinal g",
+                "lon g",
+            ],
+            "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
+            "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
+            "Speed": ["speed", "vehicle speed"],
+            "Steering": ["steering", "steer", "steer angle"],
+        }
+
+        for key, patterns in preferred.items():
+            match = self._find_channel_by_patterns(patterns)
+            if match:
+                self._channel_map[key] = match
+
+    def _find_channel_by_patterns(self, patterns):
+        lower_map = {name.lower(): name for name in self._all_channel_names}
+        for pattern in patterns:
+            if pattern in lower_map:
+                return lower_map[pattern]
+
+        for name_lower, original in lower_map.items():
             for pattern in patterns:
-                for lower_name, orig_name in available_lower.items():
-                    if pattern in lower_name:
-                        self._channel_map[display_name] = orig_name
-                        break
-                if display_name in self._channel_map:
-                    break
-
-        for name in available:
-            lower = name.lower()
-            for display_name in self._channel_map:
-                if display_name not in self._channel_map.values():
-                    continue
-            if name not in self._channel_map.values():
-                for key, patterns in CHANNEL_PATTERNS.items():
-                    if key not in self._channel_map:
-                        for p in patterns:
-                            if p in lower:
-                                self._channel_map[key] = name
-                                break
+                if pattern in name_lower:
+                    return original
+        return None
 
     def _setup_gps_track(self):
         if self._telemetry_data is None:

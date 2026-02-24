@@ -67,8 +67,23 @@ class ChannelPlot(QWidget):
         self._time_array = np.asarray(time_array) if time_array is not None else None
 
         if self._channel_data is not None and self._time_array is not None:
+            finite_mask = np.isfinite(self._channel_data) & np.isfinite(
+                self._time_array
+            )
+            if np.any(finite_mask):
+                self._channel_data = self._channel_data[finite_mask]
+                self._time_array = self._time_array[finite_mask]
+            else:
+                self._channel_data = np.array([])
+                self._time_array = np.array([])
+
+        if self._channel_data is not None and self._time_array is not None:
             self.data_curve.setData(self._time_array, self._channel_data)
             if len(self._time_array) > 0:
+                x_min = float(self._time_array[0])
+                x_max = float(self._time_array[-1])
+                if x_max > x_min:
+                    self.plot_widget.setLimits(xMin=x_min, xMax=x_max)
                 time_range = self._time_array[-1] - self._time_array[0]
                 self._window_size = min(10.0, time_range)
                 self.set_window(
@@ -76,6 +91,10 @@ class ChannelPlot(QWidget):
                 )
 
     def set_current_time(self, time):
+        if self._time_array is not None and len(self._time_array) > 0:
+            min_time = float(self._time_array[0])
+            max_time = float(self._time_array[-1])
+            time = max(min_time, min(max_time, time))
         self.position_line.setPos(time)
 
         view_range = self.plot_widget.viewRange()
@@ -90,12 +109,22 @@ class ChannelPlot(QWidget):
             new_max = center + half_window
 
             if self._time_array is not None and len(self._time_array) > 0:
-                new_min = max(new_min, self._time_array[0])
-                new_max = min(new_max, self._time_array[-1])
+                min_time = float(self._time_array[0])
+                max_time = float(self._time_array[-1])
+                new_min = max(new_min, min_time)
+                new_max = min(new_max, max_time)
 
             self.plot_widget.setXRange(new_min, new_max, padding=0)
 
     def set_window(self, start_time, end_time):
+        if self._time_array is not None and len(self._time_array) > 0:
+            min_time = float(self._time_array[0])
+            max_time = float(self._time_array[-1])
+            start_time = max(min_time, start_time)
+            end_time = min(max_time, end_time)
+            if end_time <= start_time:
+                end_time = start_time + 0.001
+
         self._time_offset = start_time
         self._window_size = end_time - start_time
         self.plot_widget.setXRange(start_time, end_time, padding=0)

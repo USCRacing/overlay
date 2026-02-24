@@ -16,15 +16,15 @@ class GPSTrack(QWidget):
         self._ref_lon = None
 
         self._setup_ui()
-        self.setMinimumSize(200, 200)
-        self.setStyleSheet("background-color: #1a1a1a;")
+        self.setFixedSize(160, 160)
+        self.setStyleSheet("background-color: rgba(235, 235, 235, 90);")
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._graphics_widget = pg.GraphicsLayoutWidget()
-        self._graphics_widget.setBackground("#1a1a1a")
+        self._graphics_widget.setBackground(pg.mkColor(235, 235, 235, 90))
         layout.addWidget(self._graphics_widget)
 
         self._plot = self._graphics_widget.addPlot()
