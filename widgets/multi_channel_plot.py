@@ -124,16 +124,19 @@ class MultiChannelPlot(QWidget):
                     )
                     if np.any(mask):
                         visible_data = data[mask]
-                        y_min = np.min(visible_data)
-                        y_max = np.max(visible_data)
-                        margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-                        plot.set_y_range(y_min - margin, y_max + margin)
+                        finite_mask = np.isfinite(visible_data)
+                        if np.any(finite_mask):
+                            finite_data = visible_data[finite_mask]
+                            y_min = np.min(finite_data)
+                            y_max = np.max(finite_data)
+                            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
+                            plot.set_y_range(y_min - margin, y_max + margin)
 
     def _on_time_clicked(self, time):
         self.time_clicked.emit(time)
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
+    def resizeEvent(self, a0):
+        super().resizeEvent(a0)
         for plot in self._channel_plots.values():
             plot.setMinimumHeight(
                 max(100, self.height() // max(1, len(self._channel_plots)))

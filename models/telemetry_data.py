@@ -36,7 +36,14 @@ class TelemetryData:
             "vehicle": getattr(self._ld_data.head, "vehicleid", None),
             "venue": getattr(self._ld_data.head, "venue", None),
             "datetime": getattr(self._ld_data.head, "datetime", None),
+            "short_comment": getattr(self._ld_data.head, "short_comment", None),
         }
+
+        event = getattr(self._ld_data.head, "event", None)
+        if event:
+            self._metadata["event_name"] = getattr(event, "name", None)
+            self._metadata["event_session"] = getattr(event, "session", None)
+            self._metadata["event_comment"] = getattr(event, "comment", None)
 
         for chan in self._ld_data.channs:
             try:

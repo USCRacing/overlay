@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QGraphicsScene,
     QGraphicsProxyWidget,
     QSizePolicy,
+    QGraphicsItem,
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl, QPointF
 from PyQt6.QtGui import QImage, QPainter
@@ -16,12 +17,21 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
 
 
-OVERLAY_POSITIONS = {
-    "rpm": (20, 20),
-    "gg": (20, 160),
-    "pedal": (20, 360),
-    "gps": (20, 600),
+OVERLAY_DEFAULTS = {
+    "gg": {"anchor": "top_left", "padding": (20, 20)},
+    "gps": {"anchor": "bottom_left", "padding": (20, 20)},
+    "rpm": {"anchor": "bottom_right", "padding": (20, 20)},
+    "pedal": {"anchor": "bottom_right", "padding": (20, 20), "relative_to": "rpm"},
 }
+
+
+class OverlayProxy(QGraphicsProxyWidget):
+    position_changed = pyqtSignal(QPointF)
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            self.position_changed.emit(value)
+        return super().itemChange(change, value)
 
 
 class VideoPlayer(QWidget):
@@ -34,6 +44,7 @@ class VideoPlayer(QWidget):
         self._video_path = None
         self._overlays = {}
         self._overlay_keys = []
+        self._overlay_user_positions = {}
         self._setup_ui()
         self._setup_media_player()
         self.setMinimumSize(640, 360)
@@ -150,10 +161,64 @@ class VideoPlayer(QWidget):
 
     def _update_overlay_positions(self):
         view_rect = self._view.rect()
+        view_width = view_rect.width()
+        view_height = view_rect.height()
+
+        default_positions = {}
+
         for key, (widget, proxy) in self._overlays.items():
-            pos = OVERLAY_POSITIONS.get(key, (0, 0))
-            proxy.setPos(QPointF(pos[0], pos[1]))
-            widget.show()
+            proxy.setVisible(widget.isVisible())
+
+            if key in self._overlay_user_positions:
+                proxy.setPos(self._overlay_user_positions[key])
+                continue
+
+            widget.adjustSize()
+            size = widget.size() if widget.size().isValid() else widget.sizeHint()
+            width = size.width()
+            height = size.height()
+
+            defaults = OVERLAY_DEFAULTS.get(
+                key, {"anchor": "top_left", "padding": (20, 20)}
+            )
+            padding_x, padding_y = defaults.get("padding", (20, 20))
+
+            if defaults.get("relative_to") == "rpm" and "rpm" in self._overlays:
+                rpm_widget, rpm_proxy = self._overlays["rpm"]
+                rpm_size = (
+                    rpm_widget.size()
+                    if rpm_widget.size().isValid()
+                    else rpm_widget.sizeHint()
+                )
+                rpm_width = rpm_size.width()
+                rpm_height = rpm_size.height()
+                rpm_pos = default_positions.get("rpm")
+                if rpm_pos is None:
+                    rpm_pos = QPointF(
+                        view_width - rpm_width - padding_x,
+                        view_height - rpm_height - padding_y,
+                    )
+                    default_positions["rpm"] = rpm_pos
+                x = rpm_pos.x() - width - padding_x
+                y = rpm_pos.y() + rpm_height - height
+                pos = QPointF(max(0, x), max(0, y))
+            else:
+                anchor = defaults.get("anchor", "top_left")
+                if anchor == "bottom_left":
+                    pos = QPointF(padding_x, view_height - height - padding_y)
+                elif anchor == "bottom_right":
+                    pos = QPointF(
+                        view_width - width - padding_x, view_height - height - padding_y
+                    )
+                else:
+                    pos = QPointF(padding_x, padding_y)
+
+            default_positions[key] = pos
+            proxy.setPos(pos)
+
+    def refresh_overlay_visibility(self):
+        for widget, proxy in self._overlays.values():
+            proxy.setVisible(widget.isVisible())
 
     @property
     def video_path(self):
@@ -200,8 +265,10 @@ class VideoPlayer(QWidget):
         return QImage()
 
     def add_overlay(self, widget, key=None):
-        proxy = QGraphicsProxyWidget()
+        proxy = OverlayProxy()
         proxy.setWidget(widget)
+        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
         self._scene.addItem(proxy)
 
         if key is None:
@@ -209,7 +276,14 @@ class VideoPlayer(QWidget):
 
         self._overlays[key] = (widget, proxy)
         self._overlay_keys.append(key)
+        proxy.position_changed.connect(
+            lambda pos, k=key: self._on_overlay_moved(k, pos)
+        )
+        widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._update_overlay_positions()
+
+    def _on_overlay_moved(self, key, pos):
+        self._overlay_user_positions[key] = pos
 
     def remove_overlay(self, widget):
         for key, (w, proxy) in list(self._overlays.items()):
@@ -226,8 +300,8 @@ class VideoPlayer(QWidget):
             return self._overlays[key][0]
         return None
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
+    def resizeEvent(self, a0):
+        super().resizeEvent(a0)
         if self._video_item:
             view_size = QSizeF(self._view.size())
             self._video_item.setSize(view_size)

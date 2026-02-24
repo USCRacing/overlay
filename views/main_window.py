@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QScrollArea,
     QFrame,
+    QLineEdit,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
@@ -38,21 +39,29 @@ CHANNEL_COLORS = {
 }
 
 CHANNEL_PATTERNS = {
-    "RPM": ["rpm", "engine speed"],
+    "RPM": ["engine.speed", "engine speed", "rpm"],
     "Speed": ["speed", "vehicle speed"],
-    "Throttle": ["throttle", "throt", "accel"],
-    "Brake": ["brake", "brk"],
+    "Throttle": ["throttle position", "throttle", "throt", "accel"],
+    "Brake": ["brake state", "brake", "brk"],
     "Steering": ["steering", "steer", "steer angle"],
-    "LatG": ["lat g", "lateral g", "acc g lat", "latg", "lateral acceleration"],
+    "LatG": [
+        "ecu.y.acceleration",
+        "lat g",
+        "lateral g",
+        "acc g lat",
+        "latg",
+        "lateral acceleration",
+    ],
     "LonG": [
+        "ecu.x.acceleration",
         "lon g",
         "longitudinal g",
         "acc g long",
         "long",
         "longitudinal acceleration",
     ],
-    "GPS_Lat": ["gps lat", "latitude"],
-    "GPS_Lon": ["gps lon", "longitude", "long"],
+    "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
+    "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
 }
 
 
@@ -197,28 +206,6 @@ class MainWindow(QMainWindow):
         bottom_layout.setContentsMargins(0, 0, 0, 0)
         bottom_layout.setSpacing(8)
 
-        self._channels_group = QGroupBox("Channels")
-        channels_layout = QHBoxLayout(self._channels_group)
-        self._channel_checkboxes = {}
-        self._available_channels = [
-            "RPM",
-            "Speed",
-            "Throttle",
-            "Brake",
-            "Steering",
-            "LatG",
-            "LonG",
-        ]
-        for name in self._available_channels:
-            cb = QCheckBox(name)
-            cb.setChecked(False)
-            cb.stateChanged.connect(
-                lambda state, n=name: self._on_channel_toggled(n, state)
-            )
-            self._channel_checkboxes[name] = cb
-            channels_layout.addWidget(cb)
-        bottom_layout.addWidget(self._channels_group)
-
         plots_group = QGroupBox("Telemetry Plots")
         plots_layout = QVBoxLayout(plots_group)
         plots_layout.setContentsMargins(4, 4, 4, 4)
@@ -265,7 +252,48 @@ class MainWindow(QMainWindow):
         self._info_label = QLabel("No data loaded")
         self._info_label.setWordWrap(True)
         info_layout.addWidget(self._info_label)
+        self._info_expanded = True
+        self._info_toggle_button = QPushButton("Less Info")
+        self._info_toggle_button.clicked.connect(self._toggle_info)
+        info_layout.addWidget(self._info_toggle_button)
         right_layout.addWidget(info_group)
+
+        self._channels_group = QGroupBox("Channels")
+        channels_layout = QVBoxLayout(self._channels_group)
+        channels_layout.setContentsMargins(8, 8, 8, 8)
+        channels_layout.setSpacing(6)
+
+        channels_header = QHBoxLayout()
+        channels_label = QLabel("Select channels to plot")
+        channels_label.setStyleSheet("color: #cccccc;")
+        channels_header.addWidget(channels_label)
+        channels_header.addStretch()
+        channels_layout.addLayout(channels_header)
+
+        self._channel_search = QLineEdit()
+        self._channel_search.setPlaceholderText("Search channels...")
+        self._channel_search.textChanged.connect(self._apply_channel_filter)
+        channels_layout.addWidget(self._channel_search)
+
+        self._channels_scroll = QScrollArea()
+        self._channels_scroll.setWidgetResizable(True)
+        self._channels_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._channels_scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        self._channels_content = QWidget()
+        self._channels_content_layout = QVBoxLayout(self._channels_content)
+        self._channels_content_layout.setContentsMargins(0, 0, 0, 0)
+        self._channels_content_layout.setSpacing(4)
+        self._channels_content_layout.addStretch()
+
+        self._channels_scroll.setWidget(self._channels_content)
+        channels_layout.addWidget(self._channels_scroll)
+
+        self._channel_checkboxes = {}
+        self._all_channel_names = []
+        right_layout.addWidget(self._channels_group)
 
         right_layout.addStretch()
 
@@ -289,7 +317,9 @@ class MainWindow(QMainWindow):
 
         for key, widget in self._overlays.items():
             widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+            widget.setVisible(self._overlay_enabled.get(key, True))
             self._video_player.add_overlay(widget, key)
+        self._video_player.refresh_overlay_visibility()
 
     def _on_position_changed(self, time):
         mins = int(time // 60)
@@ -362,16 +392,15 @@ class MainWindow(QMainWindow):
             self._remove_plot_channel(name)
 
     def _add_plot_channel(self, name):
-        channel_name = self._channel_map.get(name)
-        if not channel_name:
+        if self._telemetry_data is None:
             return
 
-        channel = self._telemetry_data.get_channel(channel_name)
+        channel = self._telemetry_data.get_channel(name)
         if channel is None:
             return
 
         time_array = channel.get_time_array()
-        color = CHANNEL_COLORS.get(name, (255, 255, 255))
+        color = self._color_for_channel(name)
 
         self._multi_plot.add_channel(name, channel.data, time_array, color)
 
@@ -382,6 +411,7 @@ class MainWindow(QMainWindow):
         self._overlay_enabled[key] = state == Qt.CheckState.Checked.value
         if key in self._overlays:
             self._overlays[key].setVisible(self._overlay_enabled[key])
+        self._video_player.refresh_overlay_visibility()
 
     def _on_plot_time_clicked(self, time):
         video_time = time - self._sync_offset
@@ -418,15 +448,18 @@ class MainWindow(QMainWindow):
         self._telemetry_data = TelemetryData()
         self._telemetry_data.load_from_ld(self._ld_path)
 
+        self._multi_plot.clear_all()
         self._map_channels()
         self._setup_gps_track()
-        self._update_channel_checkboxes()
+        self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
         self._update_info_panel()
         self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
         self._update_status()
 
     def _map_channels(self):
         self._channel_map = {}
+        if self._telemetry_data is None:
+            return
         available = self._telemetry_data.get_channel_names()
         available_lower = {name.lower(): name for name in available}
 
@@ -453,6 +486,8 @@ class MainWindow(QMainWindow):
                                 break
 
     def _setup_gps_track(self):
+        if self._telemetry_data is None:
+            return
         lat_channel = self._channel_map.get("GPS_Lat")
         lon_channel = self._channel_map.get("GPS_Lon")
 
@@ -475,14 +510,57 @@ class MainWindow(QMainWindow):
             self._overlays["gps"].setVisible(False)
             self._overlay_enabled["gps"] = False
 
-    def _update_channel_checkboxes(self):
-        for name in self._available_channels:
-            mapped = self._channel_map.get(name)
-            cb = self._channel_checkboxes.get(name)
-            if cb:
-                cb.setEnabled(mapped is not None)
-                if mapped is None:
-                    cb.setChecked(False)
+    def _populate_channel_checkboxes(self, channel_names):
+        self._all_channel_names = sorted(channel_names, key=lambda v: v.lower())
+        self._apply_channel_filter()
+
+    def _apply_channel_filter(self):
+        filter_text = self._channel_search.text().strip().lower()
+        selected = {
+            name for name, cb in self._channel_checkboxes.items() if cb.isChecked()
+        }
+
+        for i in reversed(range(self._channels_content_layout.count())):
+            item = self._channels_content_layout.itemAt(i)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget:
+                self._channels_content_layout.removeWidget(widget)
+                widget.deleteLater()
+            else:
+                self._channels_content_layout.removeItem(item)
+
+        self._channel_checkboxes = {}
+
+        for name in self._all_channel_names:
+            if filter_text and filter_text not in name.lower():
+                continue
+            cb = QCheckBox(name)
+            cb.setChecked(name in selected)
+            cb.stateChanged.connect(
+                lambda state, n=name: self._on_channel_toggled(n, state)
+            )
+            self._channel_checkboxes[name] = cb
+            self._channels_content_layout.addWidget(cb)
+
+        self._channels_content_layout.addStretch()
+
+    def _toggle_info(self):
+        self._info_expanded = not self._info_expanded
+        self._info_toggle_button.setText(
+            "Less Info" if self._info_expanded else "More Info"
+        )
+        self._update_info_panel()
+
+    def _color_for_channel(self, name):
+        lower_name = name.lower()
+        for display_name, patterns in CHANNEL_PATTERNS.items():
+            if display_name in CHANNEL_COLORS:
+                for pattern in patterns:
+                    if pattern in lower_name:
+                        return CHANNEL_COLORS[display_name]
+        return (255, 255, 255)
 
     def _update_info_panel(self):
         if self._telemetry_data is None:
@@ -493,13 +571,32 @@ class MainWindow(QMainWindow):
         lines.append(f"Duration: {self._telemetry_data.duration:.1f}s")
         lines.append(f"Channels: {len(self._telemetry_data.get_channel_names())}")
 
-        metadata = self._telemetry_data.metadata
-        if metadata.get("driver"):
-            lines.append(f"Driver: {metadata['driver']}")
-        if metadata.get("vehicle"):
-            lines.append(f"Vehicle: {metadata['vehicle']}")
-        if metadata.get("venue"):
-            lines.append(f"Venue: {metadata['venue']}")
+        if self._info_expanded:
+            metadata = self._telemetry_data.metadata
+            if self._ld_path:
+                import os
+
+                lines.append(f"LD File: {os.path.basename(self._ld_path)}")
+            if self._video_path:
+                import os
+
+                lines.append(f"Video File: {os.path.basename(self._video_path)}")
+            if metadata.get("driver"):
+                lines.append(f"Driver: {metadata['driver']}")
+            if metadata.get("vehicle"):
+                lines.append(f"Vehicle: {metadata['vehicle']}")
+            if metadata.get("venue"):
+                lines.append(f"Venue: {metadata['venue']}")
+            if metadata.get("datetime"):
+                lines.append(f"Date: {metadata['datetime']}")
+            if metadata.get("short_comment"):
+                lines.append(f"Comment: {metadata['short_comment']}")
+            if metadata.get("event_name"):
+                lines.append(f"Event: {metadata['event_name']}")
+            if metadata.get("event_session"):
+                lines.append(f"Session: {metadata['event_session']}")
+            if metadata.get("event_comment"):
+                lines.append(f"Event Note: {metadata['event_comment']}")
 
         self._info_label.setText("\n".join(lines))
 

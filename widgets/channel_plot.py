@@ -104,10 +104,15 @@ class ChannelPlot(QWidget):
             mask = (self._time_array >= start_time) & (self._time_array <= end_time)
             if np.any(mask):
                 visible_data = self._channel_data[mask]
-                y_min = np.min(visible_data)
-                y_max = np.max(visible_data)
-                margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-                self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
+                finite_mask = np.isfinite(visible_data)
+                if np.any(finite_mask):
+                    finite_data = visible_data[finite_mask]
+                    y_min = np.min(finite_data)
+                    y_max = np.max(finite_data)
+                    margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
+                    self.plot_widget.setYRange(
+                        y_min - margin, y_max + margin, padding=0
+                    )
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)
