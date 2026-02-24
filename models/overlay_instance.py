@@ -1,0 +1,44 @@
+from PyQt6.QtGui import QColor
+
+
+class OverlayInstance:
+    def __init__(self, key, overlay_type, title, widget):
+        self.key = key
+        self.type = overlay_type
+        self.title = title
+        self.widget = widget
+        self.enabled = True
+
+        self.channel = None
+        self.channel_y = None
+
+        self.text_format = "{value}"
+        self.text_color = QColor("#ffffff")
+        self.text_size = 16
+
+        self.bar_orientation = "vertical"
+        self.bar_min = 0.0
+        self.bar_max = 100.0
+        self.bar_color = QColor("#2ecc71")
+        self.bar_label = ""
+        self.bar_show_value = True
+        self.bar_value_format = "{value:.0f}%"
+
+        self.gg_max = 2.0
+        self.gg_show_axes = True
+        self.gg_x_title = "Long G"
+        self.gg_y_title = "Lat G"
+
+        self.background_override = False
+        self.background_color = QColor(235, 235, 235)
+        self.background_opacity = 0.35
+
+        self.default_anchor = "top_left"
+        self.default_padding = (20, 20)
+        self.default_relative_to = None
+        self.default_channel_key = None
+        self.default_channel_y_key = None
+
+    def apply_background(self, color, opacity):
+        if hasattr(self.widget, "set_background"):
+            self.widget.set_background(color, opacity)

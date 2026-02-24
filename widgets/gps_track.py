@@ -1,5 +1,6 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor
 import pyqtgraph as pg
 import numpy as np
 
@@ -14,17 +15,18 @@ class GPSTrack(QWidget):
         self._time_window = 10
         self._ref_lat = None
         self._ref_lon = None
+        self._background_color = QColor(235, 235, 235)
+        self._background_opacity = 0.35
 
         self._setup_ui()
         self.setFixedSize(160, 160)
-        self.setStyleSheet("background-color: rgba(235, 235, 235, 90);")
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._graphics_widget = pg.GraphicsLayoutWidget()
-        self._graphics_widget.setBackground(pg.mkColor(235, 235, 235, 90))
+        self._graphics_widget.setBackground(self._background_qcolor())
         layout.addWidget(self._graphics_widget)
 
         self._plot = self._graphics_widget.addPlot()
@@ -57,6 +59,16 @@ class GPSTrack(QWidget):
             self._ref_lon = self._lon_data[0]
 
         self._update_display()
+
+    def _background_qcolor(self):
+        color = QColor(self._background_color)
+        color.setAlpha(int(255 * self._background_opacity))
+        return color
+
+    def set_background(self, color, opacity):
+        self._background_color = color
+        self._background_opacity = max(0.0, min(1.0, opacity))
+        self._graphics_widget.setBackground(self._background_qcolor())
 
     def set_current_time(self, time):
         self._current_time = time

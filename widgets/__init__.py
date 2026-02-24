@@ -1,6 +1,7 @@
 from .rpm_gauge import RpmGauge
 from .gg_diagram import GGDiagram
-from .pedal_bar import PedalBar
 from .gps_track import GPSTrack
+from .bar_overlay import BarOverlay
+from .text_overlay import TextOverlay
 
-__all__ = ["RpmGauge", "GGDiagram", "PedalBar", "GPSTrack"]
+__all__ = ["RpmGauge", "GGDiagram", "GPSTrack", "BarOverlay", "TextOverlay"]
