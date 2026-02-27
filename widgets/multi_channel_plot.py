@@ -1,5 +1,5 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QElapsedTimer
 from .channel_plot import ChannelPlot
 import numpy as np
 
@@ -7,6 +7,8 @@ import numpy as np
 class MultiChannelPlot(QWidget):
     time_clicked = pyqtSignal(float)
     selection_window_moved = pyqtSignal(float, float)
+    selection_drag_started = pyqtSignal()
+    selection_drag_finished = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -15,6 +17,12 @@ class MultiChannelPlot(QWidget):
         self._window_start = 0.0
         self._window_end = 10.0
         self._master_plot = None
+        self._nudge_timer = QTimer(self)
+        self._nudge_timer.setInterval(150)
+        self._nudge_timer.timeout.connect(self._on_nudge_tick)
+        self._nudge_key = None
+        self._nudge_shift = False
+        self._nudge_elapsed = QElapsedTimer()
         self._setup_ui()
 
     def _setup_ui(self):
@@ -37,6 +45,10 @@ class MultiChannelPlot(QWidget):
 
         self.scroll_area.setWidget(self.scroll_content)
         self.main_layout.addWidget(self.scroll_area)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.scroll_area.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.scroll_area.setFocusProxy(self)
+        self.scroll_area.viewport().installEventFilter(self)
 
     def add_channel(self, name, data, time_array, color=(0, 255, 0)):
         if name in self._channel_plots:
@@ -53,6 +65,8 @@ class MultiChannelPlot(QWidget):
         else:
             self._master_plot = plot
             plot.selection_moved.connect(self._on_selection_moved)
+            plot.selection_drag_started.connect(self.selection_drag_started.emit)
+            plot.selection_drag_finished.connect(self.selection_drag_finished.emit)
 
         self._channel_plots[name] = plot
         self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, plot)
@@ -75,6 +89,12 @@ class MultiChannelPlot(QWidget):
                 if self._channel_plots:
                     self._master_plot = next(iter(self._channel_plots.values()))
                     self._master_plot.selection_moved.connect(self._on_selection_moved)
+                    self._master_plot.selection_drag_started.connect(
+                        self.selection_drag_started.emit
+                    )
+                    self._master_plot.selection_drag_finished.connect(
+                        self.selection_drag_finished.emit
+                    )
                     for other_plot in self._channel_plots.values():
                         if other_plot != self._master_plot:
                             other_plot.link_x_axis(self._master_plot)
@@ -92,11 +112,13 @@ class MultiChannelPlot(QWidget):
         for plot in self._channel_plots.values():
             plot.set_window(start, end)
 
-    def set_selection_window(self, start, end):
+    def set_selection_window(self, start, end, emit=False):
         self._window_start = start
         self._window_end = end
         for plot in self._channel_plots.values():
             plot.set_selection_window(start, end, emit=False)
+        if emit:
+            self.selection_window_moved.emit(start, end)
 
     def get_channel_names(self):
         return list(self._channel_plots.keys())
@@ -159,9 +181,65 @@ class MultiChannelPlot(QWidget):
                 plot.set_selection_window(start_time, end_time, emit=False)
         self.selection_window_moved.emit(start_time, end_time)
 
+    def _apply_nudge(self, direction, shift_mode, force_large=False):
+        if self._window_end <= self._window_start:
+            return
+        if shift_mode:
+            step = 0.1
+        else:
+            step = 10.0 if force_large else 1.0
+        delta = step * direction
+        start = self._window_start + delta
+        end = self._window_end + delta
+        self.set_selection_window(start, end, emit=True)
+
+    def _on_nudge_tick(self):
+        if self._nudge_key is None:
+            return
+        elapsed = self._nudge_elapsed.elapsed() / 1000.0
+        force_large = (not self._nudge_shift) and elapsed >= 3.0
+        direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
+        self._apply_nudge(direction, self._nudge_shift, force_large=force_large)
+
+    def keyPressEvent(self, a0):
+        if a0.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            if self._nudge_key is None:
+                self._nudge_key = a0.key()
+                self._nudge_shift = bool(
+                    a0.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                )
+                self._nudge_elapsed.start()
+                direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
+                self._apply_nudge(direction, self._nudge_shift, force_large=False)
+                self._nudge_timer.start()
+                a0.accept()
+                return
+        super().keyPressEvent(a0)
+
+    def keyReleaseEvent(self, a0):
+        if a0.key() == self._nudge_key:
+            self._nudge_timer.stop()
+            self._nudge_key = None
+            self._nudge_shift = False
+            a0.accept()
+            return
+        super().keyReleaseEvent(a0)
+
+    def focusOutEvent(self, a0):
+        if self._nudge_timer.isActive():
+            self._nudge_timer.stop()
+            self._nudge_key = None
+            self._nudge_shift = False
+        super().focusOutEvent(a0)
+
     def resizeEvent(self, a0):
         super().resizeEvent(a0)
         for plot in self._channel_plots.values():
             plot.setMinimumHeight(
                 max(100, self.height() // max(1, len(self._channel_plots)))
             )
+
+    def eventFilter(self, a0, a1):
+        if a1.type() == a1.Type.MouseButtonPress:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+        return super().eventFilter(a0, a1)

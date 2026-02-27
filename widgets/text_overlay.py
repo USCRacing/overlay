@@ -12,7 +12,7 @@ class TextOverlay(QWidget):
         self._font_size = 18
         self._background_color = QColor(235, 235, 235)
         self._background_opacity = 0.35
-        self.setFixedSize(220, 60)
+        self.setFixedSize(200, 52)
 
     def set_value(self, value):
         self._value = value
@@ -43,18 +43,19 @@ class TextOverlay(QWidget):
         except (ValueError, KeyError):
             return str(self._value)
 
-    def paintEvent(self, event):
+    def paintEvent(self, a0):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         bg = QColor(self._background_color)
         bg.setAlpha(int(255 * self._background_opacity))
         painter.setBrush(bg)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(self.rect(), 6, 6)
+        border_alpha = int(80 * self._background_opacity)
+        painter.setPen(QColor(255, 255, 255, border_alpha))
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
 
         painter.setPen(self._text_color)
-        painter.setFont(QFont("Arial", self._font_size, QFont.Weight.Bold))
+        painter.setFont(QFont("Avenir Next", self._font_size, QFont.Weight.DemiBold))
         painter.drawText(
             self.rect(), Qt.AlignmentFlag.AlignCenter, self._formatted_text()
         )

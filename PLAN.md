@@ -1,103 +1,57 @@
-# Telemetry Overlay Application - Development Plan (Updated)
+# Telemetry Overlay Application - Development Plan
 
-## Goals
-- Fast video preview with instant load
-- Reliable channel selection + plotting
-- Overlay widgets bound to telemetry channels
-- Usable playback controls with icons
-- Segment selection + telemetry sync
-- Export pipeline that re-renders overlays only on export
+## Current Goals
+- Keep video/telemetry sync simple: video range sets duration, plot window sets offset.
+- Make overlay export reliable and visually consistent with preview.
+- Keep export UX responsive and clear for long-running renders.
+- Improve overlay customization for practical race-analysis layouts.
 
----
+## Completed Work
 
-## Phase 0: Stabilize Core Data + UI Wiring
-1) Replace fixed channel list with real channel list from parsed .ld
-- Build dynamic channel list UI from `TelemetryData.get_channel_names()`
-- Keep optional "suggested" presets for common channels (RPM/Speed/Throttle/Brake/LatG/LonG)
-- Use `Channel.get_time_array()` directly for plotting
+### Sync and Selection
+- Added dual-handle video range selection (`widgets/range_slider.py`) and wired it through `views/video_player.py` and `views/main_window.py`.
+- Added fixed-length telemetry selection region on plots and synchronized movement across all channel plots (`widgets/channel_plot.py`, `widgets/multi_channel_plot.py`).
+- Implemented sync offset workflow where moving plot selection updates telemetry/video alignment and visible sync label (`views/main_window.py`).
+- Removed old/manual sync dialog path and consolidated on range-window sync behavior.
+- Added plot drag playback behavior: pause while dragging, resume when done.
+- Added keyboard nudging for telemetry selection window:
+  - Arrow: 1 second
+  - Shift+Arrow: 0.1 second
+  - Hold key (~3s): 10 second stepping
 
-2) Fix channel-map usage for overlays
-- Keep pattern mapping for overlay auto-binding
-- Store channel bindings per overlay and allow overriding in SettingsPanel
+### Export Pipeline
+- Implemented offline FFmpeg export path in `controllers/export_renderer.py`.
+- Export now updates overlays using export-safe path (`for_export=True`) to reduce animation/repaint issues.
+- Added overlay placement scaling from preview-space bounds to export resolution for more accurate final positioning.
+- Added overwrite confirmation before writing output.
+- Added export progress and status updates in dialog (`views/export_dialog.py`).
+- Added done-mode UI state in export dialog so completion can be acknowledged explicitly.
 
-Files: `views/main_window.py`, `widgets/multi_channel_plot.py`, `views/settings_panel.py`
+### Overlay and Settings Improvements
+- Added bar overlay size controls (width/height) in settings (`views/settings_panel.py`).
+- Extended overlay model with bar size override fields (`models/overlay_instance.py`).
+- Updated bar widget to support explicit sizing (`widgets/bar_overlay.py`).
+- Refined visual styling for text/bar/RPM overlays (`widgets/text_overlay.py`, `widgets/bar_overlay.py`, `widgets/rpm_gauge.py`).
+- Improved transparency/background behavior in GG and GPS overlays (`widgets/gg_diagram.py`, `widgets/gps_track.py`).
 
----
+## Future Work
 
-## Phase 1: Overlay System Integration
-1) Make overlays derive from `OverlayWidget`
-- Enable drag, select, and settings binding
-- Wire overlay selection to `SettingsPanel.set_overlay`
-- Implement per-overlay channel binding (e.g., RPM gauge reads assigned channel)
+### Export Stability and UX
+- Finalize one clean export execution model (single-threaded with event pumping vs dedicated worker thread) and remove any leftover mixed-path logic in `views/main_window.py`.
+- Verify export dialog always remains responsive during long exports, including overwrite cases.
+- Ensure done-state is consistently shown after successful export in all branches.
+- Add a robust cancel path with deterministic cleanup messaging.
 
-2) Add render support for export
-- Add `render(painter, size)` to each overlay widget
-- Ensure styling matches on-screen overlay
+### Export Accuracy Validation
+- Run end-to-end visual validation on multiple resolutions/aspect ratios to confirm overlay position and scale accuracy.
+- Validate overlay parity between preview and exported video (RPM, text, bar, GG, GPS).
+- Confirm sync offset correctness over long clips and non-zero starting offsets.
 
-Files: `widgets/overlay_widget.py`, `widgets/rpm_gauge.py`, `widgets/gg_diagram.py`,
-`widgets/pedal_bar.py`, `widgets/gps_track.py`, `views/main_window.py`
+### Quality and Performance
+- Add regression tests for selection/sync behavior and overlay settings serialization rules.
+- Add timing/performance profiling for export frame loop and memory usage.
+- Evaluate optional background worker/thread for export to keep UI fully non-blocking under heavy workloads.
 
----
-
-## Phase 2: Video Playback UX
-1) Improve controls
-- Use standard Qt icons or bundled SVGs for play/pause/stop/skip
-- Add disabled states until video is loaded
-- Keep text fallback for missing icons
-
-2) Fast preview vs export
-- Preview: keep `QMediaPlayer` for instant playback
-- Export: `VideoExporter` + ffmpeg only when user clicks Export
-- Implement `VideoPlayer.get_frame_at_time` if needed for frame-accurate export
-
-Files: `views/video_player.py`, `utils/video_exporter.py`
-
----
-
-## Phase 3: Sync + Segment Selection
-1) Range selection tools
-- Add in/out markers on timeline
-- Allow drag handles to select a segment
-- Display start/end times and duration
-
-2) Sync workflows
-- "Sync at current frame" + "Sync from segment"
-- Store and display telemetry/video offset
-
-Files: `views/main_window.py`, `widgets/channel_plot.py`
-
----
-
-## Phase 4: Channel Auto-Detect + Presets
-1) Auto-bind overlays using channel patterns
-- Use pattern matching to preselect best channels from .ld
-- Provide fallback to manual selection
-
-2) Provide default overlay presets
-- RPM -> RPM
-- G-G -> Lat/Long G
-- Pedal -> Throttle/Brake
-- GPS -> GPS Lat/Lon
-
-Files: `views/main_window.py`, `models/telemetry_data.py`
-
----
-
-## Phase 5: Export Flow
-1) Export dialog + progress
-- Choose segment, output path, fps/quality
-- Live progress + cancel
-
-2) Render overlay + encode
-- Render each frame with overlays
-- Encode via ffmpeg
-
-Files: `utils/video_exporter.py`, `views/main_window.py`
-
----
-
-## Phase 6: QA + Performance
-- Verify plots update with playback
-- Validate sync accuracy
-- Measure export time and memory usage
-- Ensure large LD files don’t lock UI (use worker thread)
+### Documentation and Product Polish
+- Add short in-app tooltip/help text for selection/sync keyboard controls.
+- Document known limitations (codec support, FFmpeg dependency, no persistent session state yet).

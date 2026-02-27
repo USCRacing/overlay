@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QColorDialog,
     QHBoxLayout,
     QDoubleSpinBox,
+    QSpinBox,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
@@ -193,6 +194,18 @@ class SettingsPanel(QWidget):
             self._on_bar_orientation_changed
         )
         bar_layout.addWidget(self._bar_orientation_combo)
+        size_row = QHBoxLayout()
+        self._bar_width_spin = QSpinBox()
+        self._bar_width_spin.setRange(40, 800)
+        self._bar_width_spin.valueChanged.connect(self._on_bar_size_changed)
+        self._bar_height_spin = QSpinBox()
+        self._bar_height_spin.setRange(30, 600)
+        self._bar_height_spin.valueChanged.connect(self._on_bar_size_changed)
+        size_row.addWidget(QLabel("Width"))
+        size_row.addWidget(self._bar_width_spin)
+        size_row.addWidget(QLabel("Height"))
+        size_row.addWidget(self._bar_height_spin)
+        bar_layout.addLayout(size_row)
         bar_range_row = QHBoxLayout()
         self._bar_min_spin = QDoubleSpinBox()
         self._bar_min_spin.setRange(-100000, 100000)
@@ -381,6 +394,8 @@ class SettingsPanel(QWidget):
     def _on_bar_orientation_changed(self, orientation):
         if self._overlay:
             self._overlay.set_bar_orientation(orientation)
+            self._bar_width_spin.setValue(getattr(self._overlay, "bar_width", 90))
+            self._bar_height_spin.setValue(getattr(self._overlay, "bar_height", 110))
             self.overlay_updated.emit()
 
     def _on_bar_range_changed(self, _value):
@@ -393,6 +408,13 @@ class SettingsPanel(QWidget):
     def _on_bar_label_changed(self, text):
         if self._overlay:
             self._overlay.set_bar_label(text)
+            self.overlay_updated.emit()
+
+    def _on_bar_size_changed(self, _value):
+        if self._overlay:
+            self._overlay.set_bar_size(
+                self._bar_width_spin.value(), self._bar_height_spin.value()
+            )
             self.overlay_updated.emit()
 
     def _on_bar_value_format_changed(self, text):
@@ -524,6 +546,8 @@ class SettingsPanel(QWidget):
                 self._bar_orientation_combo.setCurrentText(
                     getattr(overlay, "bar_orientation", "vertical")
                 )
+                self._bar_width_spin.setValue(getattr(overlay, "bar_width", 90))
+                self._bar_height_spin.setValue(getattr(overlay, "bar_height", 110))
                 self._bar_min_spin.setValue(getattr(overlay, "bar_min", 0.0))
                 self._bar_max_spin.setValue(getattr(overlay, "bar_max", 100.0))
                 self._bar_label_input.setText(getattr(overlay, "bar_label", ""))

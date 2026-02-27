@@ -4,6 +4,16 @@
 
 Telemetry Overlay Application - A PyQt6-based desktop application for parsing MoTeC `.ld` telemetry files and overlaying real-time telemetry data onto video recordings.
 
+## Current Product State (2026-02)
+
+- Video timeline uses a dual-handle range slider for export in/out selection.
+- Telemetry sync uses a fixed-width selection window in plots:
+  - Video range defines duration.
+  - Plot window movement defines sync offset.
+- Export uses offline FFmpeg rendering (`controllers/export_renderer.py`) and burns overlays into output video.
+- Export dialog supports progress, cancel, and done mode (`views/export_dialog.py`).
+- Overlay customization includes text, RPM, GG, GPS, and configurable bar sizes.
+
 ## Build/Run Commands
 
 ```bash
@@ -18,6 +28,9 @@ uv run main.py --ld-file path/to/data.ld --video-file path/to/video.mp4
 
 # Run with custom config
 uv run main.py --config path/to/config.json
+
+# Byte-compile key files for quick validation
+uv run python -m py_compile views/main_window.py controllers/export_renderer.py
 ```
 
 ## Testing
@@ -59,19 +72,33 @@ uv run ruff format .
 ├── models/              # Data containers
 │   ├── telemetry_data.py
 │   └── channel.py
+│   └── overlay_instance.py   # Overlay config/state model
 ├── widgets/             # UI widgets for overlays and plots
 │   ├── rpm_gauge.py     # Tachometer (QPainter-based)
 │   ├── gg_diagram.py    # G-force diagram (pyqtgraph)
-│   ├── pedal_bar.py     # Throttle/brake bars
+│   ├── bar_overlay.py   # Generic telemetry bar overlay
 │   ├── gps_track.py     # GPS track map
-│   └── channel_plot.py  # Time-series plot
+│   ├── text_overlay.py  # Generic telemetry text overlay
+│   ├── channel_plot.py  # Time-series plot with selection region
+│   ├── multi_channel_plot.py # Stacked linked telemetry plots
+│   └── range_slider.py  # Video range + playhead control
 ├── views/               # Main UI components
 │   ├── main_window.py   # QMainWindow
 │   ├── video_player.py  # QGraphicsView + QMediaPlayer
-│   └── settings_panel.py
+│   ├── settings_panel.py
+│   └── export_dialog.py # Export options/progress dialog
 ├── controllers/         # Data/playback logic
+│   └── export_renderer.py # FFmpeg offline frame renderer
 └── utils/               # Helper functions
 ```
+
+## Sync and Export Behavior
+
+1. User sets video segment with range handles in `VideoPlayer`.
+2. Plot selection window uses the same duration and can be moved to align telemetry.
+3. `MainWindow` computes `sync_offset` from plot-window position and updates overlays at `video_time + sync_offset`.
+4. Export renders selected video segment frame-by-frame and draws overlays via QWidget rendering.
+5. Export pipeline maps overlay coordinates from preview scene bounds to export frame size.
 
 ## Code Style Guidelines
 
@@ -171,3 +198,5 @@ rpm = property(get_rpm, set_rpm_property)
 - `QGraphicsVideoItem.setSize()` requires `QSizeF`, not `QSize`
 - `QMediaPlayer.setSource()` requires `QUrl.fromLocalFile(path)`, not raw path
 - LD parser may fail on unknown channel types - catch ValueError when accessing `chan.data`
+- Avoid triggering QWidget animation paths during export frame rendering (can cause recursive repaint warnings)
+- Keep preview-space vs export-space coordinate scaling explicit when overlaying on exported frames

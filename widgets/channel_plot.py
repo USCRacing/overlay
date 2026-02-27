@@ -7,6 +7,8 @@ import numpy as np
 class ChannelPlot(QWidget):
     time_clicked = pyqtSignal(float)
     selection_moved = pyqtSignal(float, float)
+    selection_drag_started = pyqtSignal()
+    selection_drag_finished = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -21,6 +23,7 @@ class ChannelPlot(QWidget):
         self._selection_updating = False
         self._lock_window = False
         self._last_region = None
+        self._dragging_region = False
         self._setup_ui()
 
     def _setup_ui(self):
@@ -56,6 +59,9 @@ class ChannelPlot(QWidget):
         self._selection_region.hide()
         self.plot_widget.addItem(self._selection_region)
         self._selection_region.sigRegionChanged.connect(self._on_region_changed)
+        self._selection_region.sigRegionChangeFinished.connect(
+            self._on_region_change_finished
+        )
 
         self.layout.addWidget(self.plot_widget)
 
@@ -252,6 +258,10 @@ class ChannelPlot(QWidget):
         if self._selection_region is None:
             return
 
+        if not self._dragging_region:
+            self._dragging_region = True
+            self.selection_drag_started.emit()
+
         region = self._selection_region.getRegion()
         start_time = float(region[0])
         end_time = float(region[1])
@@ -283,6 +293,11 @@ class ChannelPlot(QWidget):
         self._last_region = (start_time, end_time)
         self._lock_window = True
         self._apply_window(start_time, end_time, emit=True)
+
+    def _on_region_change_finished(self):
+        if self._dragging_region:
+            self._dragging_region = False
+            self.selection_drag_finished.emit()
 
     def _max_time_span(self):
         if self._time_array is None or len(self._time_array) == 0:

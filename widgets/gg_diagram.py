@@ -21,14 +21,17 @@ class GGDiagram(QWidget):
         self._grid_items = []
 
         self._setup_ui()
-        self.setFixedSize(160, 160)
+        self.setFixedSize(150, 150)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._graphics_widget = pg.GraphicsLayoutWidget()
-        self._graphics_widget.setBackground(self._background_qcolor())
+        self._graphics_widget.setAttribute(
+            Qt.WidgetAttribute.WA_TranslucentBackground, True
+        )
+        self._apply_background()
         layout.addWidget(self._graphics_widget)
 
         self._plot = self._graphics_widget.addPlot()
@@ -51,9 +54,20 @@ class GGDiagram(QWidget):
         self._plot.addItem(self._current_scatter)
 
     def _background_qcolor(self):
+        if self._background_opacity <= 0.01:
+            return None
         color = QColor(self._background_color)
         color.setAlpha(int(255 * self._background_opacity))
         return color
+
+    def _apply_background(self):
+        bg = self._background_qcolor()
+        if bg is None:
+            self._graphics_widget.setBackground(None)
+            self._graphics_widget.setStyleSheet("background: transparent;")
+        else:
+            self._graphics_widget.setBackground(bg)
+            self._graphics_widget.setStyleSheet("")
 
     def _configure_axes(self):
         left_axis = self._plot.getAxis("left")
@@ -104,7 +118,7 @@ class GGDiagram(QWidget):
     def set_background(self, color, opacity):
         self._background_color = color
         self._background_opacity = max(0.0, min(1.0, opacity))
-        self._graphics_widget.setBackground(self._background_qcolor())
+        self._apply_background()
 
     def set_max_g(self, value):
         self._max_g = max(0.5, float(value))

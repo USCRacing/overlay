@@ -16,7 +16,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QStackedWidget,
     QComboBox,
-    QApplication,
     QMessageBox,
 )
 from PyQt6.QtCore import Qt, QPointF
@@ -169,6 +168,14 @@ class OverlayAdapter:
         return self._overlay.bar_color
 
     @property
+    def bar_width(self):
+        return self._overlay.bar_width
+
+    @property
+    def bar_height(self):
+        return self._overlay.bar_height
+
+    @property
     def bar_label(self):
         return self._overlay.bar_label
 
@@ -274,6 +281,14 @@ class OverlayAdapter:
         self._overlay.bar_orientation = orientation
         if hasattr(self._overlay.widget, "set_orientation"):
             self._overlay.widget.set_orientation(orientation)
+        if not getattr(self._overlay, "bar_size_overridden", False):
+            size = (
+                self._overlay.widget.size()
+                if self._overlay.widget.size().isValid()
+                else self._overlay.widget.sizeHint()
+            )
+            self._overlay.bar_width = size.width()
+            self._overlay.bar_height = size.height()
 
     def set_bar_range(self, min_value, max_value):
         self._overlay.bar_min = min_value
@@ -300,6 +315,13 @@ class OverlayAdapter:
         self._overlay.bar_color = color
         if hasattr(self._overlay.widget, "set_color"):
             self._overlay.widget.set_color(color)
+
+    def set_bar_size(self, width, height):
+        self._overlay.bar_width = int(width)
+        self._overlay.bar_height = int(height)
+        self._overlay.bar_size_overridden = True
+        if hasattr(self._overlay.widget, "set_size"):
+            self._overlay.widget.set_size(width, height)
 
     def set_gg_max(self, max_g):
         self._overlay.gg_max = max_g
@@ -363,6 +385,8 @@ class MainWindow(QMainWindow):
         self._selection_start = 0.0
         self._selection_end = 0.0
         self._selection_updating = False
+        self._resume_after_drag = False
+        self._export_cancelled = False
         self._setup_ui()
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
@@ -451,10 +475,6 @@ class MainWindow(QMainWindow):
         parse_button.clicked.connect(lambda: self.parse_data())
         toolbar.addWidget(parse_button)
 
-        sync_button = QPushButton("Sync")
-        sync_button.clicked.connect(lambda: self.sync_telemetry())
-        toolbar.addWidget(sync_button)
-
         export_button = QPushButton("Export")
         export_button.clicked.connect(lambda: self.export_video())
         toolbar.addWidget(export_button)
@@ -495,6 +515,11 @@ class MainWindow(QMainWindow):
         plots_layout.addWidget(self._multi_plot)
         self._multi_plot.time_clicked.connect(self._on_plot_time_clicked)
         self._multi_plot.selection_window_moved.connect(self._on_plot_selection_moved)
+        self._multi_plot.selection_drag_started.connect(self._on_plot_drag_started)
+        self._multi_plot.selection_drag_finished.connect(self._on_plot_drag_finished)
+        self._sync_label = QLabel("Sync: +0.000s")
+        self._sync_label.setStyleSheet("color: #cccccc; padding: 4px 6px;")
+        plots_layout.addWidget(self._sync_label)
         bottom_layout.addWidget(plots_group, stretch=1)
 
         center_layout.addWidget(bottom_widget, stretch=1)
@@ -716,6 +741,13 @@ class MainWindow(QMainWindow):
             widget.set_range(overlay.bar_min, overlay.bar_max)
             widget.set_value_format(overlay.bar_value_format)
             widget.set_show_value(overlay.bar_show_value)
+            if getattr(overlay, "bar_size_overridden", False):
+                if hasattr(widget, "set_size"):
+                    widget.set_size(overlay.bar_width, overlay.bar_height)
+            else:
+                size = widget.size() if widget.size().isValid() else widget.sizeHint()
+                overlay.bar_width = size.width()
+                overlay.bar_height = size.height()
 
         if overlay_type == "text":
             widget.set_format(overlay.text_format)
@@ -870,7 +902,7 @@ class MainWindow(QMainWindow):
         if self._edit_overlay_key == key:
             self._settings_panel.refresh_position()
 
-    def _update_overlays_at_time(self, time):
+    def _update_overlays_at_time(self, time, for_export=False):
         if self._telemetry_data is None:
             return
 
@@ -887,7 +919,15 @@ class MainWindow(QMainWindow):
                 if channel and channel in values:
                     rpm_val = values[channel]
                     if rpm_val is not None:
-                        overlay.widget.set_rpm(rpm_val)
+                        if for_export:
+                            if hasattr(overlay.widget, "_animation"):
+                                overlay.widget._animation.stop()
+                            if hasattr(overlay.widget, "rpmValue"):
+                                overlay.widget.rpmValue = rpm_val
+                            else:
+                                overlay.widget.set_rpm(rpm_val)
+                        else:
+                            overlay.widget.set_rpm(rpm_val)
 
             elif overlay.type == "gg":
                 x_channel = overlay.channel
@@ -1016,6 +1056,16 @@ class MainWindow(QMainWindow):
         telemetry_time = self._video_player.current_time + self._sync_offset
         self._update_overlays_at_time(telemetry_time)
         self._multi_plot.set_current_time(telemetry_time)
+
+    def _on_plot_drag_started(self):
+        self._resume_after_drag = self._video_player.is_playing
+        if self._resume_after_drag:
+            self._video_player.pause()
+
+    def _on_plot_drag_finished(self):
+        if self._resume_after_drag:
+            self._video_player.play()
+        self._resume_after_drag = False
 
     def load_ld_file(self, file_path=None):
         if file_path is None:
@@ -1241,24 +1291,6 @@ class MainWindow(QMainWindow):
 
         self._info_label.setText("\n".join(lines))
 
-    def sync_telemetry(self):
-        from PyQt6.QtWidgets import QInputDialog
-
-        current_time = self._video_player.current_time
-        value, ok = QInputDialog.getDouble(
-            self,
-            "Sync Telemetry",
-            "Enter telemetry time at current video position (seconds):",
-            current_time,
-            0,
-            self._telemetry_data.duration if self._telemetry_data else 3600,
-            3,
-        )
-        if ok:
-            self._sync_offset = value - current_time
-            self._update_status()
-            self._update_plot_selection()
-
     def export_video(self):
         if not self._video_path:
             QMessageBox.warning(self, "Export", "Load a video file before exporting.")
@@ -1290,19 +1322,36 @@ class MainWindow(QMainWindow):
                 output_path += ".mp4"
                 dialog.path_edit.setText(output_path)
 
+            if os.path.exists(output_path):
+                choice = QMessageBox.question(
+                    dialog,
+                    "Overwrite File",
+                    f"The file already exists:\n{output_path}\n\nOverwrite it?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if choice != QMessageBox.StandardButton.Yes:
+                    dialog.set_status("Export cancelled: file overwrite declined.")
+                    return
+
             quality = dialog.quality_combo.currentData()
             dialog.set_busy(True)
             dialog.set_status("Starting export...")
             dialog.set_progress(0)
+            dialog.set_done_mode(False)
             self._video_player.pause()
+            self._export_cancelled = False
 
             def progress_callback(done, total):
-                percent = int(done / max(1, total) * 100)
-                dialog.set_progress(percent)
+                dialog.set_progress(int(done / max(1, total) * 100))
+                from PyQt6.QtWidgets import QApplication
+
                 QApplication.processEvents()
 
-            def status_callback(text):
-                dialog.set_status(text)
+            def status_callback(message):
+                dialog.set_status(message)
+                from PyQt6.QtWidgets import QApplication
+
                 QApplication.processEvents()
 
             try:
@@ -1319,14 +1368,23 @@ class MainWindow(QMainWindow):
                     self._update_overlays_at_time,
                     progress_callback=progress_callback,
                     status_callback=status_callback,
+                    should_cancel=lambda: self._export_cancelled,
                 )
                 dialog.set_progress(100)
+                dialog.set_status("Export complete")
+                dialog.set_done_mode(True)
             except ExportError as exc:
                 dialog.set_status(str(exc))
+            except Exception as exc:
+                dialog.set_status(f"Unexpected export error: {exc}")
             finally:
                 dialog.set_busy(False)
 
         def cancel_export():
+            if dialog.export_button.isEnabled() is False:
+                self._export_cancelled = True
+                dialog.set_status("Cancelling export...")
+                return
             if dialog.isEnabled():
                 dialog.close()
 
@@ -1389,3 +1447,8 @@ class MainWindow(QMainWindow):
         if self._sync_offset != 0:
             parts.append(f"Sync: {self._sync_offset:+.3f}s")
         self._status_label.setText(" | ".join(parts) if parts else "No files loaded")
+        self._update_sync_label()
+
+    def _update_sync_label(self):
+        if hasattr(self, "_sync_label"):
+            self._sync_label.setText(f"Sync: {self._sync_offset:+.3f}s")

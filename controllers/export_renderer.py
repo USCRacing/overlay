@@ -83,6 +83,8 @@ def _probe_video(video_path):
 def _build_overlay_items(overlays, video_player):
     items = []
     bounds = video_player.get_video_scene_rect()
+    preview_width = max(1.0, bounds.width())
+    preview_height = max(1.0, bounds.height())
     for overlay in overlays.values():
         if not overlay.enabled or not overlay.widget.isVisible():
             continue
@@ -106,6 +108,7 @@ def _build_overlay_items(overlays, video_player):
                 "pos_norm": (max(0.0, min(1.0, x)), max(0.0, min(1.0, y))),
                 "scale": proxy.scale(),
                 "opacity": proxy.opacity(),
+                "preview_size": (preview_width, preview_height),
             }
         )
     return items
@@ -124,6 +127,7 @@ def render_export(
     update_overlays,
     progress_callback=None,
     status_callback=None,
+    should_cancel=None,
 ):
     if end_time <= start_time:
         raise ExportError("Selection duration must be greater than 0.")
@@ -247,9 +251,13 @@ def render_export(
         raise ExportError("ffmpeg not found. Install FFmpeg.") from exc
 
     frame_size = int(target_width * target_height * 4)
+    cancelled = False
 
     for frame_idx in range(total_frames):
         if decoder.stdout is None or encoder.stdin is None:
+            break
+        if should_cancel and should_cancel():
+            cancelled = True
             break
         frame_bytes = decoder.stdout.read(frame_size)
         if not frame_bytes or len(frame_bytes) < frame_size:
@@ -258,7 +266,7 @@ def render_export(
         frame_time = start_time + (frame_idx / fps)
         telemetry_time = frame_time + sync_offset
         if telemetry_data is not None:
-            update_overlays(telemetry_time)
+            update_overlays(telemetry_time, for_export=True)
 
         image = QImage(
             frame_bytes,
@@ -275,20 +283,28 @@ def render_export(
             pos_x_norm, pos_y_norm = item["pos_norm"]
             scale = item["scale"]
             opacity = item["opacity"]
+            preview_w, preview_h = item["preview_size"]
 
             widget.adjustSize()
             size = widget.size() if widget.size().isValid() else widget.sizeHint()
             width = size.width()
             height = size.height()
 
-            x = pos_x_norm * max(0.0, target_width - width)
-            y = pos_y_norm * max(0.0, target_height - height)
+            scale_x = target_width / max(1.0, preview_w)
+            scale_y = target_height / max(1.0, preview_h)
+            render_scale_x = max(0.01, scale * scale_x)
+            render_scale_y = max(0.01, scale * scale_y)
+
+            scaled_width = width * render_scale_x
+            scaled_height = height * render_scale_y
+
+            x = pos_x_norm * max(0.0, target_width - scaled_width)
+            y = pos_y_norm * max(0.0, target_height - scaled_height)
 
             painter.save()
             painter.setOpacity(opacity)
             painter.translate(x, y)
-            if scale != 1.0:
-                painter.scale(scale, scale)
+            painter.scale(render_scale_x, render_scale_y)
             widget.render(painter)
             painter.restore()
         painter.end()
@@ -303,6 +319,14 @@ def render_export(
 
     if encoder.stdin:
         encoder.stdin.close()
+
+    if cancelled:
+        decoder.kill()
+        encoder.kill()
+        decoder.wait()
+        encoder.wait()
+        raise ExportError("Export cancelled")
+
     decoder.wait()
     encoder.wait()
 

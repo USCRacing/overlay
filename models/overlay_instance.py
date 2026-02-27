@@ -23,6 +23,9 @@ class OverlayInstance:
         self.bar_label = ""
         self.bar_show_value = True
         self.bar_value_format = "{value:.0f}%"
+        self.bar_width = 90
+        self.bar_height = 110
+        self.bar_size_overridden = False
 
         self.gg_max = 2.0
         self.gg_show_axes = True

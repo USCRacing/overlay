@@ -63,9 +63,13 @@ class ExportDialog(QDialog):
         self.cancel_button.clicked.connect(self.cancel_requested.emit)
         self.export_button = QPushButton("Export")
         self.export_button.clicked.connect(self.export_requested.emit)
+        self.done_button = QPushButton("Done")
+        self.done_button.clicked.connect(self.accept)
+        self.done_button.hide()
         buttons_layout.addWidget(self.cancel_button)
         buttons_layout.addStretch()
         buttons_layout.addWidget(self.export_button)
+        buttons_layout.addWidget(self.done_button)
         layout.addLayout(buttons_layout)
 
     def _browse(self):
@@ -91,4 +95,13 @@ class ExportDialog(QDialog):
         self.export_button.setEnabled(not busy)
         self.quality_combo.setEnabled(not busy)
         self.path_edit.setEnabled(not busy)
-        self.cancel_button.setEnabled(not busy)
+        self.cancel_button.setEnabled(True)
+
+    def set_done_mode(self, done):
+        self.done_button.setVisible(done)
+        if done:
+            self.export_button.hide()
+            self.cancel_button.hide()
+        else:
+            self.export_button.show()
+            self.cancel_button.show()

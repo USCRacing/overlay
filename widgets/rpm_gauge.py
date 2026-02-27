@@ -10,14 +10,14 @@ class RpmGauge(QWidget):
         self._rpm = 0
         self._target_rpm = 0
         self._max_rpm = 15000
-        self._start_angle = 135
+        self._start_angle = 225
         self._span_angle = -270
         self._background_color = QColor(235, 235, 235)
         self._background_opacity = 0.35
         self._animation = QPropertyAnimation(self, b"rpmValue")
         self._animation.setDuration(100)
         self._animation.setEasingCurve(QEasingCurve.Type.Linear)
-        self.setFixedSize(180, 110)
+        self.setFixedSize(180, 120)
 
     def get_rpm(self):
         return self._rpm
@@ -49,7 +49,7 @@ class RpmGauge(QWidget):
         self._background_opacity = max(0.0, min(1.0, opacity))
         self.update()
 
-    def paintEvent(self, event):
+    def paintEvent(self, a0):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
@@ -57,15 +57,18 @@ class RpmGauge(QWidget):
         height = self.height()
         size = min(width, height * 2)
         center_x = width // 2
-        center_y = height - 10
-        radius = size // 2 - 20
+        center_y = height - 8
+        radius = size // 2 - 18
 
         if radius < 50:
             radius = 50
 
         bg = QColor(self._background_color)
         bg.setAlpha(int(255 * self._background_opacity))
-        painter.fillRect(self.rect(), bg)
+        painter.setBrush(bg)
+        border_alpha = int(80 * self._background_opacity)
+        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
 
         self._draw_zones(painter, center_x, center_y, radius)
         self._draw_ticks(painter, center_x, center_y, radius)
@@ -110,7 +113,7 @@ class RpmGauge(QWidget):
         pen = QPen(QColor("#ffffff"), 2)
         painter.setPen(pen)
 
-        font = QFont("Arial", 8)
+        font = QFont("Avenir Next", 8)
         painter.setFont(font)
 
         for rpm in range(0, self._max_rpm + 1, 1000):
@@ -136,7 +139,7 @@ class RpmGauge(QWidget):
             painter.drawLine(int(x1), int(y1), int(x2), int(y2))
 
             if rpm % 3000 == 0:
-                label_r = radius - 55
+                label_r = radius - 40
                 label_x = cx + label_r * math.cos(angle_rad)
                 label_y = cy - label_r * math.sin(angle_rad)
 
@@ -183,7 +186,7 @@ class RpmGauge(QWidget):
         painter.drawEllipse(cx - 8, cy - 8, 16, 16)
 
     def _draw_readout(self, painter, cx, cy, radius):
-        font = QFont("Arial", 16, QFont.Weight.Bold)
+        font = QFont("Avenir Next", 16, QFont.Weight.DemiBold)
         painter.setFont(font)
         painter.setPen(QPen(QColor("#ffffff")))
 
@@ -194,7 +197,7 @@ class RpmGauge(QWidget):
         readout_y = cy + 25
         painter.drawText(cx - text_width // 2, readout_y, text)
 
-        font_small = QFont("Arial", 10)
+        font_small = QFont("Avenir Next", 10)
         painter.setFont(font_small)
         label = "RPM"
         fm_small = painter.fontMetrics()
@@ -204,5 +207,5 @@ class RpmGauge(QWidget):
     def sizeHint(self):
         return self.minimumSize()
 
-    def heightForWidth(self, width):
-        return width // 2
+    def heightForWidth(self, a0):
+        return a0 // 2

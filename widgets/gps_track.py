@@ -19,14 +19,17 @@ class GPSTrack(QWidget):
         self._background_opacity = 0.35
 
         self._setup_ui()
-        self.setFixedSize(160, 160)
+        self.setFixedSize(150, 150)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._graphics_widget = pg.GraphicsLayoutWidget()
-        self._graphics_widget.setBackground(self._background_qcolor())
+        self._graphics_widget.setAttribute(
+            Qt.WidgetAttribute.WA_TranslucentBackground, True
+        )
+        self._apply_background()
         layout.addWidget(self._graphics_widget)
 
         self._plot = self._graphics_widget.addPlot()
@@ -61,14 +64,25 @@ class GPSTrack(QWidget):
         self._update_display()
 
     def _background_qcolor(self):
+        if self._background_opacity <= 0.01:
+            return None
         color = QColor(self._background_color)
         color.setAlpha(int(255 * self._background_opacity))
         return color
 
+    def _apply_background(self):
+        bg = self._background_qcolor()
+        if bg is None:
+            self._graphics_widget.setBackground(None)
+            self._graphics_widget.setStyleSheet("background: transparent;")
+        else:
+            self._graphics_widget.setBackground(bg)
+            self._graphics_widget.setStyleSheet("")
+
     def set_background(self, color, opacity):
         self._background_color = color
         self._background_opacity = max(0.0, min(1.0, opacity))
-        self._graphics_widget.setBackground(self._background_qcolor())
+        self._apply_background()
 
     def set_current_time(self, time):
         self._current_time = time

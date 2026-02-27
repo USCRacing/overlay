@@ -16,7 +16,10 @@ class BarOverlay(QWidget):
         self._bar_color = QColor("#2ecc71")
         self._background_color = QColor(235, 235, 235)
         self._background_opacity = 0.35
-        self.setFixedSize(90, 110)
+        self._custom_size = False
+        self._default_vertical_size = (90, 110)
+        self._default_horizontal_size = (200, 60)
+        self.setFixedSize(*self._default_vertical_size)
 
     def set_value(self, value):
         self._value = value if value is not None else 0.0
@@ -30,11 +33,19 @@ class BarOverlay(QWidget):
     def set_orientation(self, orientation):
         if orientation in ("vertical", "horizontal"):
             self._orientation = orientation
-            if orientation == "horizontal":
-                self.setFixedSize(200, 60)
-            else:
-                self.setFixedSize(90, 110)
+            if not self._custom_size:
+                if orientation == "horizontal":
+                    self.setFixedSize(*self._default_horizontal_size)
+                else:
+                    self.setFixedSize(*self._default_vertical_size)
             self.update()
+
+    def set_size(self, width, height):
+        width = max(40, int(width))
+        height = max(30, int(height))
+        self._custom_size = True
+        self.setFixedSize(width, height)
+        self.update()
 
     def set_label(self, label):
         self._label = label
@@ -74,18 +85,19 @@ class BarOverlay(QWidget):
         except (ValueError, KeyError):
             return str(self._value)
 
-    def paintEvent(self, event):
+    def paintEvent(self, a0):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         bg = QColor(self._background_color)
         bg.setAlpha(int(255 * self._background_opacity))
         painter.setBrush(bg)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(self.rect(), 6, 6)
+        border_alpha = int(80 * self._background_opacity)
+        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
 
-        margin = 10
-        label_height = 18 if self._label else 0
+        margin = 8
+        label_height = 16 if self._label else 0
         bar_rect = self.rect().adjusted(margin, margin + label_height, -margin, -margin)
 
         painter.setPen(QPen(QColor("#333333"), 1))
@@ -114,7 +126,7 @@ class BarOverlay(QWidget):
 
         painter.setPen(QPen(QColor("#ffffff")))
         if self._label:
-            painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+            painter.setFont(QFont("Avenir Next", 10, QFont.Weight.DemiBold))
             painter.drawText(
                 self.rect().adjusted(0, 4, 0, 0),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
@@ -122,7 +134,7 @@ class BarOverlay(QWidget):
             )
 
         if self._show_value:
-            painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+            painter.setFont(QFont("Avenir Next", 10, QFont.Weight.DemiBold))
             painter.drawText(
                 bar_rect,
                 Qt.AlignmentFlag.AlignCenter,
