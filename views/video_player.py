@@ -3,7 +3,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QPushButton,
-    QSlider,
     QLabel,
     QGraphicsView,
     QGraphicsScene,
@@ -15,6 +14,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSizeF, QUrl, QPointF, QRectF
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
+from widgets.range_slider import RangeSlider
 
 
 DEFAULT_OVERLAY_STYLE = {"anchor": "top_left", "padding": (20, 20)}
@@ -34,6 +34,7 @@ class VideoPlayer(QWidget):
     duration_changed = pyqtSignal(float)
     state_changed = pyqtSignal()
     overlay_position_changed = pyqtSignal(str, QPointF)
+    selection_changed = pyqtSignal(float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -73,12 +74,14 @@ class VideoPlayer(QWidget):
         self._play_button.clicked.connect(self._on_play_clicked)
         controls_layout.addWidget(self._play_button)
 
-        self._seek_slider = QSlider(Qt.Orientation.Horizontal)
+        self._seek_slider = RangeSlider()
         self._seek_slider.setRange(0, 0)
-        self._seek_slider.setValue(0)
-        self._seek_slider.sliderPressed.connect(self._on_slider_pressed)
-        self._seek_slider.sliderReleased.connect(self._on_slider_released)
-        self._seek_slider.sliderMoved.connect(self._on_slider_moved)
+        self._seek_slider.setValues(0, 0)
+        self._seek_slider.playhead_pressed.connect(self._on_slider_pressed)
+        self._seek_slider.playhead_released.connect(self._on_slider_released)
+        self._seek_slider.playhead_moved.connect(self._on_slider_moved)
+        self._seek_slider.playhead_change_finished.connect(self._on_slider_seek)
+        self._seek_slider.range_changed.connect(self._on_range_changed)
         controls_layout.addWidget(self._seek_slider)
 
         self._time_label = QLabel("00:00 / 00:00")
@@ -88,6 +91,8 @@ class VideoPlayer(QWidget):
         layout.addLayout(controls_layout)
 
         self._slider_pressed = False
+        self._selection_start = 0.0
+        self._selection_end = 0.0
 
     def _setup_media_player(self):
         self._player = QMediaPlayer()
@@ -111,12 +116,15 @@ class VideoPlayer(QWidget):
 
     def _on_position_changed(self, position):
         if not self._slider_pressed:
-            self._seek_slider.setValue(int(position))
+            self._seek_slider.setPlayheadValue(int(position))
         self._update_time_label()
         self.position_changed.emit(self.current_time)
 
     def _on_duration_changed(self, duration):
-        self._seek_slider.setRange(0, max(0, int(duration)))
+        duration_ms = max(0, int(duration))
+        self._seek_slider.setRange(0, duration_ms)
+        if self._selection_end <= 0:
+            self.set_selection(0.0, duration_ms / 1000.0)
         self._update_time_label()
         self.duration_changed.emit(self.duration)
 
@@ -140,10 +148,17 @@ class VideoPlayer(QWidget):
 
     def _on_slider_released(self):
         self._slider_pressed = False
-        self.seek(self._seek_slider.value() / 1000.0)
 
     def _on_slider_moved(self, value):
         self._update_time_label_at(value / 1000.0)
+
+    def _on_slider_seek(self, value):
+        self.seek(value / 1000.0)
+
+    def _on_range_changed(self, start_ms, end_ms):
+        self._selection_start = start_ms / 1000.0
+        self._selection_end = end_ms / 1000.0
+        self.selection_changed.emit(self._selection_start, self._selection_end)
 
     def _update_time_label(self):
         self._update_time_label_at(self.current_time)
@@ -342,6 +357,9 @@ class VideoPlayer(QWidget):
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.stop()
         self._overlay_user_positions = {}
+        self._selection_start = 0.0
+        self._selection_end = 0.0
+        self._seek_slider.setValues(0, 0)
         self._sync_video_layout()
 
     def play(self):
@@ -355,6 +373,19 @@ class VideoPlayer(QWidget):
 
     def seek(self, time_seconds):
         self._player.setPosition(int(time_seconds * 1000))
+
+    def set_selection(self, start_seconds, end_seconds):
+        start_seconds = max(0.0, start_seconds)
+        end_seconds = max(start_seconds, end_seconds)
+        duration_seconds = max(0.0, self.duration)
+        end_seconds = min(end_seconds, duration_seconds)
+        start_seconds = min(start_seconds, end_seconds)
+        self._selection_start = start_seconds
+        self._selection_end = end_seconds
+        self._seek_slider.setValues(int(start_seconds * 1000), int(end_seconds * 1000))
+
+    def get_selection(self):
+        return self._selection_start, self._selection_end
 
     def set_playback_rate(self, rate):
         clamped_rate = max(0.5, min(2.0, rate))

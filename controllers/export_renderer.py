@@ -1,0 +1,321 @@
+import json
+import subprocess
+from PyQt6.QtGui import QImage, QPainter
+
+
+class ExportError(RuntimeError):
+    pass
+
+
+def _parse_fraction(value):
+    if not value:
+        return 0.0
+    if "/" in value:
+        num, den = value.split("/", 1)
+        try:
+            num_val = float(num)
+            den_val = float(den)
+            if den_val == 0:
+                return 0.0
+            return num_val / den_val
+        except ValueError:
+            return 0.0
+    try:
+        return float(value)
+    except ValueError:
+        return 0.0
+
+
+def _probe_video(video_path):
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_streams",
+        "-show_format",
+        "-of",
+        "json",
+        video_path,
+    ]
+    try:
+        output = subprocess.check_output(cmd, stderr=subprocess.STDOUT)
+    except FileNotFoundError as exc:
+        raise ExportError("ffprobe not found. Install FFmpeg.") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ExportError(exc.output.decode("utf-8", errors="ignore")) from exc
+
+    data = json.loads(output.decode("utf-8"))
+    streams = data.get("streams", [])
+    fmt = data.get("format", {})
+
+    video_stream = None
+    audio_stream = None
+    for stream in streams:
+        if stream.get("codec_type") == "video" and video_stream is None:
+            video_stream = stream
+        if stream.get("codec_type") == "audio" and audio_stream is None:
+            audio_stream = stream
+
+    if video_stream is None:
+        raise ExportError("No video stream found.")
+
+    width = int(video_stream.get("width") or 0)
+    height = int(video_stream.get("height") or 0)
+    fps = _parse_fraction(
+        video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate")
+    )
+    if fps <= 0:
+        fps = 30.0
+
+    duration = float(fmt.get("duration") or 0.0)
+    bit_rate = int(video_stream.get("bit_rate") or fmt.get("bit_rate") or 0)
+
+    return {
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "duration": duration,
+        "bit_rate": bit_rate,
+        "has_audio": audio_stream is not None,
+    }
+
+
+def _build_overlay_items(overlays, video_player):
+    items = []
+    bounds = video_player.get_video_scene_rect()
+    for overlay in overlays.values():
+        if not overlay.enabled or not overlay.widget.isVisible():
+            continue
+        proxy = video_player.get_overlay_proxy(overlay.key)
+        if proxy is None:
+            continue
+        widget = overlay.widget
+        widget.adjustSize()
+        size = widget.size() if widget.size().isValid() else widget.sizeHint()
+        width = size.width()
+        height = size.height()
+        available_w = max(1.0, bounds.width() - width)
+        available_h = max(1.0, bounds.height() - height)
+        pos = proxy.pos()
+        x = (pos.x() - bounds.left()) / available_w
+        y = (pos.y() - bounds.top()) / available_h
+        items.append(
+            {
+                "overlay": overlay,
+                "widget": widget,
+                "pos_norm": (max(0.0, min(1.0, x)), max(0.0, min(1.0, y))),
+                "scale": proxy.scale(),
+                "opacity": proxy.opacity(),
+            }
+        )
+    return items
+
+
+def render_export(
+    video_path,
+    output_path,
+    start_time,
+    end_time,
+    quality,
+    overlays,
+    video_player,
+    telemetry_data,
+    sync_offset,
+    update_overlays,
+    progress_callback=None,
+    status_callback=None,
+):
+    if end_time <= start_time:
+        raise ExportError("Selection duration must be greater than 0.")
+
+    quality = quality or "source"
+
+    info = _probe_video(video_path)
+    duration = info["duration"]
+    if duration <= 0:
+        raise ExportError("Could not determine video duration.")
+
+    start_time = max(0.0, min(duration, start_time))
+    end_time = max(0.0, min(duration, end_time))
+    if end_time <= start_time:
+        raise ExportError("Selection duration must be greater than 0.")
+
+    target_width = info["width"]
+    target_height = info["height"]
+    fps = info["fps"]
+    bit_rate = info["bit_rate"]
+    if target_width <= 0 or target_height <= 0:
+        raise ExportError("Invalid video dimensions.")
+
+    scale_filter = None
+    if quality == "1080p":
+        target_width = 1920
+        target_height = 1080
+        scale_filter = f"scale={target_width}:{target_height}"
+
+    if status_callback:
+        status_callback("Preparing export...")
+
+    overlay_items = _build_overlay_items(overlays, video_player)
+
+    duration_sel = end_time - start_time
+    total_frames = int(round(duration_sel * fps))
+    if total_frames < 1:
+        total_frames = 1
+
+    decoder_cmd = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-ss",
+        f"{start_time:.3f}",
+        "-t",
+        f"{duration_sel:.3f}",
+        "-i",
+        video_path,
+    ]
+    if scale_filter:
+        decoder_cmd += ["-vf", scale_filter]
+    decoder_cmd += ["-f", "rawvideo", "-pix_fmt", "rgba", "-"]
+
+    encoder_cmd = [
+        "ffmpeg",
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-s",
+        f"{target_width}x{target_height}",
+        "-r",
+        f"{fps:.03f}",
+        "-i",
+        "-",
+        "-ss",
+        f"{start_time:.3f}",
+        "-t",
+        f"{duration_sel:.3f}",
+        "-i",
+        video_path,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a?",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "medium",
+    ]
+
+    if quality == "1080p":
+        encoder_cmd += ["-crf", "20"]
+    else:
+        encoder_cmd += ["-crf", "18"]
+        if bit_rate > 0:
+            encoder_cmd += ["-b:v", str(bit_rate)]
+
+    encoder_cmd += [
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        output_path,
+    ]
+
+    try:
+        decoder = subprocess.Popen(
+            decoder_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise ExportError("ffmpeg not found. Install FFmpeg.") from exc
+
+    try:
+        encoder = subprocess.Popen(
+            encoder_cmd,
+            stdin=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        decoder.kill()
+        raise ExportError("ffmpeg not found. Install FFmpeg.") from exc
+
+    frame_size = int(target_width * target_height * 4)
+
+    for frame_idx in range(total_frames):
+        if decoder.stdout is None or encoder.stdin is None:
+            break
+        frame_bytes = decoder.stdout.read(frame_size)
+        if not frame_bytes or len(frame_bytes) < frame_size:
+            break
+
+        frame_time = start_time + (frame_idx / fps)
+        telemetry_time = frame_time + sync_offset
+        if telemetry_data is not None:
+            update_overlays(telemetry_time)
+
+        image = QImage(
+            frame_bytes,
+            target_width,
+            target_height,
+            target_width * 4,
+            QImage.Format.Format_RGBA8888,
+        ).copy()
+
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for item in overlay_items:
+            widget = item["widget"]
+            pos_x_norm, pos_y_norm = item["pos_norm"]
+            scale = item["scale"]
+            opacity = item["opacity"]
+
+            widget.adjustSize()
+            size = widget.size() if widget.size().isValid() else widget.sizeHint()
+            width = size.width()
+            height = size.height()
+
+            x = pos_x_norm * max(0.0, target_width - width)
+            y = pos_y_norm * max(0.0, target_height - height)
+
+            painter.save()
+            painter.setOpacity(opacity)
+            painter.translate(x, y)
+            if scale != 1.0:
+                painter.scale(scale, scale)
+            widget.render(painter)
+            painter.restore()
+        painter.end()
+
+        try:
+            encoder.stdin.write(image.bits().asstring(image.sizeInBytes()))
+        except BrokenPipeError:
+            break
+
+        if progress_callback:
+            progress_callback(frame_idx + 1, total_frames)
+
+    if encoder.stdin:
+        encoder.stdin.close()
+    decoder.wait()
+    encoder.wait()
+
+    if decoder.returncode != 0:
+        error_output = ""
+        if decoder.stderr is not None:
+            error_output = decoder.stderr.read().decode("utf-8", errors="ignore")
+        raise ExportError(error_output or "FFmpeg decode failed.")
+    if encoder.returncode != 0:
+        error_output = ""
+        if encoder.stderr is not None:
+            error_output = encoder.stderr.read().decode("utf-8", errors="ignore")
+        raise ExportError(error_output or "FFmpeg encode failed.")
+
+    if status_callback:
+        status_callback("Export complete")

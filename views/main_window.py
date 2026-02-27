@@ -16,6 +16,8 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QStackedWidget,
     QComboBox,
+    QApplication,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor
@@ -28,6 +30,8 @@ from widgets.text_overlay import TextOverlay
 from widgets.gps_track import GPSTrack
 from widgets.multi_channel_plot import MultiChannelPlot
 from models.overlay_instance import OverlayInstance
+from .export_dialog import ExportDialog
+from controllers.export_renderer import render_export, ExportError
 
 
 CHANNEL_COLORS = {
@@ -356,6 +360,9 @@ class MainWindow(QMainWindow):
         self._global_overlay_bg_opacity = 0.35
         self._edit_overlay_key = None
         self._edit_original_pos = None
+        self._selection_start = 0.0
+        self._selection_end = 0.0
+        self._selection_updating = False
         self._setup_ui()
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
@@ -469,6 +476,8 @@ class MainWindow(QMainWindow):
 
         self._video_player = VideoPlayer()
         self._video_player.position_changed.connect(self._on_position_changed)
+        self._video_player.duration_changed.connect(self._on_video_duration_changed)
+        self._video_player.selection_changed.connect(self._on_video_selection_changed)
         self._video_player.overlay_position_changed.connect(
             self._on_overlay_position_changed
         )
@@ -485,6 +494,7 @@ class MainWindow(QMainWindow):
         self._multi_plot = MultiChannelPlot()
         plots_layout.addWidget(self._multi_plot)
         self._multi_plot.time_clicked.connect(self._on_plot_time_clicked)
+        self._multi_plot.selection_window_moved.connect(self._on_plot_selection_moved)
         bottom_layout.addWidget(plots_group, stretch=1)
 
         center_layout.addWidget(bottom_widget, stretch=1)
@@ -847,6 +857,15 @@ class MainWindow(QMainWindow):
         self._update_overlays_at_time(telemetry_time)
         self._multi_plot.set_current_time(telemetry_time)
 
+    def _on_video_duration_changed(self, duration):
+        if duration <= 0:
+            return
+        if self._selection_end <= 0 or self._selection_end <= self._selection_start:
+            self._set_selection(0.0, duration, source="video")
+
+    def _on_video_selection_changed(self, start, end):
+        self._set_selection(start, end, source="video")
+
     def _on_overlay_position_changed(self, key, _pos):
         if self._edit_overlay_key == key:
             self._settings_panel.refresh_position()
@@ -988,6 +1007,16 @@ class MainWindow(QMainWindow):
         video_time = time - self._sync_offset
         self._video_player.seek(max(0, video_time))
 
+    def _on_plot_selection_moved(self, start_time, end_time):
+        duration = max(0.0, self._selection_end - self._selection_start)
+        if duration <= 0:
+            return
+        self._sync_offset = start_time - self._selection_start
+        self._update_status()
+        telemetry_time = self._video_player.current_time + self._sync_offset
+        self._update_overlays_at_time(telemetry_time)
+        self._multi_plot.set_current_time(telemetry_time)
+
     def load_ld_file(self, file_path=None):
         if file_path is None:
             file_path, _ = QFileDialog.getOpenFileName(
@@ -1025,6 +1054,7 @@ class MainWindow(QMainWindow):
         self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
         self._update_info_panel()
         self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+        self._update_plot_selection()
         self._update_status()
 
     def _map_channels(self):
@@ -1227,15 +1257,124 @@ class MainWindow(QMainWindow):
         if ok:
             self._sync_offset = value - current_time
             self._update_status()
+            self._update_plot_selection()
 
     def export_video(self):
-        file_path, _ = QFileDialog.getSaveFileName(
-            self, "Export Video", "", "MP4 Files (*.mp4);;All Files (*)"
-        )
-        if file_path:
-            from PyQt6.QtWidgets import QMessageBox
+        if not self._video_path:
+            QMessageBox.warning(self, "Export", "Load a video file before exporting.")
+            return
 
-            QMessageBox.information(self, "Export", "Video export not yet implemented")
+        start_time = self._selection_start
+        end_time = self._selection_end
+        if end_time <= start_time:
+            end_time = self._video_player.duration
+            start_time = 0.0
+            self._set_selection(start_time, end_time, source="video")
+
+        dialog = ExportDialog(self)
+        dialog.set_info(start_time, end_time)
+
+        import os
+
+        default_dir = os.path.dirname(self._video_path)
+        base_name = os.path.splitext(os.path.basename(self._video_path))[0]
+        default_path = os.path.join(default_dir, f"{base_name}_export.mp4")
+        dialog.path_edit.setText(default_path)
+
+        def start_export():
+            output_path = dialog.path_edit.text().strip()
+            if not output_path:
+                dialog.set_status("Choose an output path.")
+                return
+            if not output_path.lower().endswith(".mp4"):
+                output_path += ".mp4"
+                dialog.path_edit.setText(output_path)
+
+            quality = dialog.quality_combo.currentData()
+            dialog.set_busy(True)
+            dialog.set_status("Starting export...")
+            dialog.set_progress(0)
+            self._video_player.pause()
+
+            def progress_callback(done, total):
+                percent = int(done / max(1, total) * 100)
+                dialog.set_progress(percent)
+                QApplication.processEvents()
+
+            def status_callback(text):
+                dialog.set_status(text)
+                QApplication.processEvents()
+
+            try:
+                render_export(
+                    self._video_path,
+                    output_path,
+                    start_time,
+                    end_time,
+                    quality,
+                    self._overlays,
+                    self._video_player,
+                    self._telemetry_data,
+                    self._sync_offset,
+                    self._update_overlays_at_time,
+                    progress_callback=progress_callback,
+                    status_callback=status_callback,
+                )
+                dialog.set_progress(100)
+            except ExportError as exc:
+                dialog.set_status(str(exc))
+            finally:
+                dialog.set_busy(False)
+
+        def cancel_export():
+            if dialog.isEnabled():
+                dialog.close()
+
+        dialog.export_requested.connect(start_export)
+        dialog.cancel_requested.connect(cancel_export)
+        dialog.exec()
+
+    def _set_selection(self, start_time, end_time, source="video"):
+        if self._selection_updating:
+            return
+        self._selection_updating = True
+
+        input_start = start_time
+        input_end = end_time
+        duration = self._video_player.duration
+        start_time = max(0.0, start_time)
+        end_time = max(start_time, end_time)
+        if duration > 0:
+            end_time = min(end_time, duration)
+            start_time = min(start_time, end_time)
+
+        self._selection_start = start_time
+        self._selection_end = end_time
+
+        if source != "video":
+            self._video_player.set_selection(start_time, end_time)
+
+        update_plot = source != "plot"
+        if source == "plot" and (
+            abs(input_start - start_time) > 1e-6 or abs(input_end - end_time) > 1e-6
+        ):
+            update_plot = True
+        if update_plot:
+            self._update_plot_selection()
+
+        self._selection_updating = False
+
+    def _update_plot_selection(self):
+        if self._telemetry_data is None:
+            return
+        if self._multi_plot.channel_count() == 0:
+            return
+        duration = max(0.0, self._selection_end - self._selection_start)
+        if duration <= 0:
+            return
+        start_time = self._selection_start + self._sync_offset
+        end_time = start_time + duration
+        self._multi_plot.set_selection_window(start_time, end_time)
 
     def _update_status(self):
         parts = []
