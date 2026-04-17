@@ -17,9 +17,11 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QComboBox,
     QMessageBox,
+    QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor
+import utils.theme as T
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
 from widgets.rpm_gauge import RpmGauge
@@ -34,14 +36,14 @@ from controllers.export_renderer import render_export, ExportError
 
 
 CHANNEL_COLORS = {
-    "RPM": (52, 152, 219),
-    "Speed": (46, 204, 113),
-    "Throttle": (26, 188, 156),
-    "Brake": (231, 76, 60),
-    "Steering": (155, 89, 182),
-    "LatG": (241, 196, 15),
-    "LonG": (230, 126, 34),
-    "Gear": (149, 165, 166),
+    "RPM":      (255, 107,  53),   # orange  — accent
+    "Speed":    ( 62, 207, 142),   # green
+    "Throttle": ( 62, 207, 142),   # green
+    "Brake":    (231,  76,  76),   # red
+    "Steering": (180, 142, 255),   # purple
+    "LatG":     ( 41, 182, 212),   # cyan
+    "LonG":     (245, 166,  35),   # amber
+    "Gear":     (139, 144, 158),   # muted gray
 }
 
 CHANNEL_PATTERNS = {
@@ -393,92 +395,100 @@ class MainWindow(QMainWindow):
         else:
             self.setMinimumSize(1400, 900)
 
+    # ------------------------------------------------------------------
+    # Helpers for building consistent section cards
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _make_section_header(title: str) -> QLabel:
+        lbl = QLabel(title.upper())
+        lbl.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px; font-weight: 600;"
+            f" letter-spacing: 0.8px; padding: 0; margin: 0;"
+        )
+        return lbl
+
+    @staticmethod
+    def _make_divider() -> QFrame:
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background-color: {T.BORDER_SUBTLE}; border: none;")
+        return line
+
+    @staticmethod
+    def _make_card(layout_spacing: int = 8) -> tuple:
+        """Return (card_widget, card_layout) with surface styling."""
+        card = QWidget()
+        card.setStyleSheet(
+            f"QWidget {{ background-color: {T.BG_PANEL};"
+            f" border: 1px solid {T.BORDER_SUBTLE};"
+            f" border-radius: {T.RADIUS_MD}px; }}"
+        )
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(layout_spacing)
+        return card, layout
+
     def _setup_ui(self):
         self.setWindowTitle("Telemetry Overlay")
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #1a1a1a;
-            }
-            QWidget {
-                background-color: #1a1a1a;
-                color: #ffffff;
-            }
-            QPushButton {
-                background-color: #3a3a3a;
-                border: 1px solid #4a4a4a;
-                padding: 8px 16px;
-                border-radius: 4px;
-                color: #ffffff;
-            }
-            QPushButton:hover {
-                background-color: #4a4a4a;
-            }
-            QPushButton:pressed {
-                background-color: #2a2a2a;
-            }
-            QPushButton:checked {
-                background-color: #ff6b35;
-                border: 1px solid #ff6b35;
-            }
-            QToolBar {
-                background-color: #2d2d2d;
-                border: none;
-                spacing: 8px;
-                padding: 4px;
-            }
-            QGroupBox {
-                border: 1px solid #3a3a3a;
-                border-radius: 4px;
-                margin-top: 12px;
-                padding-top: 8px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 5px;
-            }
-            QScrollArea {
-                border: none;
-            }
-            QCheckBox {
-                spacing: 8px;
-            }
-            QCheckBox::indicator {
-                width: 16px;
-                height: 16px;
-                border-radius: 3px;
-                border: 1px solid #4a4a4a;
-                background-color: #2a2a2a;
-            }
-            QCheckBox::indicator:checked {
-                background-color: #4a9eff;
-                border: 1px solid #4a9eff;
-            }
-            QSplitter::handle {
-                background-color: #3a3a3a;
-            }
-        """)
 
+        # ---- Toolbar ------------------------------------------------
         toolbar = QToolBar("Main Toolbar")
         toolbar.setMovable(False)
         self.addToolBar(toolbar)
 
-        ld_button = QPushButton("LD File...")
+        spacer_left = QWidget()
+        spacer_left.setFixedWidth(4)
+        toolbar.addWidget(spacer_left)
+
+        ld_button = QPushButton("LD File…")
+        ld_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         ld_button.clicked.connect(lambda: self.load_ld_file())
         toolbar.addWidget(ld_button)
 
-        video_button = QPushButton("Video File...")
+        video_button = QPushButton("Video File…")
+        video_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         video_button.clicked.connect(lambda: self.load_video_file())
         toolbar.addWidget(video_button)
 
         parse_button = QPushButton("Parse")
+        parse_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         parse_button.clicked.connect(lambda: self.parse_data())
         toolbar.addWidget(parse_button)
 
+        sep = QWidget()
+        sep.setFixedWidth(1)
+        sep.setStyleSheet(f"background: {T.BORDER_SUBTLE};")
+        sep.setFixedHeight(20)
+        toolbar.addWidget(sep)
+
         export_button = QPushButton("Export")
+        export_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        export_button.setProperty("accent", True)
+        export_button.setStyleSheet(
+            f"QPushButton[accent='true'] {{ background-color: {T.ACCENT};"
+            f" border: 1px solid {T.ACCENT}; color: #fff; font-weight: 600;"
+            f" border-radius: {T.RADIUS_SM}px; padding: 4px 14px; }}"
+            f"QPushButton[accent='true']:hover {{ background-color: {T.ACCENT_HOVER}; }}"
+        )
         export_button.clicked.connect(lambda: self.export_video())
         toolbar.addWidget(export_button)
 
+        # Sync readout in toolbar (right-aligned)
+        toolbar.addSeparator()
+        toolbar_stretch = QWidget()
+        toolbar_stretch.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        toolbar.addWidget(toolbar_stretch)
+
+        self._sync_label = QLabel("Sync  +0.000 s")
+        self._sync_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px; padding-right: 12px;"
+        )
+        toolbar.addWidget(self._sync_label)
+
+        # ---- Central area -------------------------------------------
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
 
@@ -487,12 +497,14 @@ class MainWindow(QMainWindow):
         main_layout.setSpacing(0)
 
         content_splitter = QSplitter(Qt.Orientation.Horizontal)
-        content_splitter.setHandleWidth(2)
+        content_splitter.setHandleWidth(1)
 
+        # ---- Center column ------------------------------------------
         center_widget = QWidget()
+        center_widget.setStyleSheet(f"background-color: {T.BG_APP};")
         center_layout = QVBoxLayout(center_widget)
-        center_layout.setContentsMargins(8, 8, 8, 8)
-        center_layout.setSpacing(8)
+        center_layout.setContentsMargins(12, 12, 12, 12)
+        center_layout.setSpacing(10)
 
         self._video_player = VideoPlayer()
         self._video_player.position_changed.connect(self._on_position_changed)
@@ -503,95 +515,161 @@ class MainWindow(QMainWindow):
         )
         center_layout.addWidget(self._video_player, stretch=2)
 
-        bottom_widget = QWidget()
-        bottom_layout = QVBoxLayout(bottom_widget)
-        bottom_layout.setContentsMargins(0, 0, 0, 0)
-        bottom_layout.setSpacing(8)
+        # Plots section
+        plots_container = QWidget()
+        plots_container.setStyleSheet(
+            f"QWidget {{ background-color: {T.BG_PANEL};"
+            f" border: 1px solid {T.BORDER_SUBTLE};"
+            f" border-radius: {T.RADIUS_MD}px; }}"
+        )
+        plots_outer = QVBoxLayout(plots_container)
+        plots_outer.setContentsMargins(0, 0, 0, 0)
+        plots_outer.setSpacing(0)
 
-        plots_group = QGroupBox("Telemetry Plots")
-        plots_layout = QVBoxLayout(plots_group)
-        plots_layout.setContentsMargins(4, 4, 4, 4)
+        plots_header = QWidget()
+        plots_header.setFixedHeight(34)
+        plots_header.setStyleSheet(
+            f"background-color: {T.BG_SURFACE}; border: none;"
+            f" border-bottom: 1px solid {T.BORDER_SUBTLE};"
+            f" border-top-left-radius: {T.RADIUS_MD}px;"
+            f" border-top-right-radius: {T.RADIUS_MD}px;"
+        )
+        plots_header_layout = QHBoxLayout(plots_header)
+        plots_header_layout.setContentsMargins(12, 0, 12, 0)
+        plots_title = QLabel("TELEMETRY PLOTS")
+        plots_title.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px; font-weight: 600;"
+            f" letter-spacing: 0.8px; background: transparent; border: none;"
+        )
+        plots_header_layout.addWidget(plots_title)
+        plots_header_layout.addStretch()
+        plots_hint = QLabel("← → to nudge sync  ·  Shift for fine steps")
+        plots_hint.setStyleSheet(
+            f"color: {T.TEXT_DISABLED}; font-size: 10px; background: transparent;"
+            f" border: none;"
+        )
+        plots_header_layout.addWidget(plots_hint)
+        plots_outer.addWidget(plots_header)
+
         self._multi_plot = MultiChannelPlot()
-        plots_layout.addWidget(self._multi_plot)
+        plots_body = QWidget()
+        plots_body.setStyleSheet("background: transparent; border: none;")
+        plots_body_layout = QVBoxLayout(plots_body)
+        plots_body_layout.setContentsMargins(0, 0, 0, 0)
+        plots_body_layout.setSpacing(0)
+        plots_body_layout.addWidget(self._multi_plot)
+        plots_outer.addWidget(plots_body, stretch=1)
+
         self._multi_plot.time_clicked.connect(self._on_plot_time_clicked)
         self._multi_plot.selection_window_moved.connect(self._on_plot_selection_moved)
         self._multi_plot.selection_drag_started.connect(self._on_plot_drag_started)
         self._multi_plot.selection_drag_finished.connect(self._on_plot_drag_finished)
-        self._sync_label = QLabel("Sync: +0.000s")
-        self._sync_label.setStyleSheet("color: #cccccc; padding: 4px 6px;")
-        plots_layout.addWidget(self._sync_label)
-        bottom_layout.addWidget(plots_group, stretch=1)
 
-        center_layout.addWidget(bottom_widget, stretch=1)
-
+        center_layout.addWidget(plots_container, stretch=1)
         content_splitter.addWidget(center_widget)
 
+        # ---- Right panel -------------------------------------------
         right_widget = QWidget()
-        right_widget.setFixedWidth(300)
+        right_widget.setMinimumWidth(T.PANEL_WIDTH)
+        right_widget.setMaximumWidth(420)
+        right_widget.setStyleSheet(
+            f"background-color: {T.BG_PANEL};"
+            f" border-left: 1px solid {T.BORDER_SUBTLE};"
+        )
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 8, 8, 8)
-        right_layout.setSpacing(8)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
 
         self._right_stack = QStackedWidget()
+        self._right_stack.setStyleSheet("background: transparent; border: none;")
         right_layout.addWidget(self._right_stack)
 
+        # ---- Default panel (overlays + session + channels) ----------
         self._default_panel = QWidget()
+        self._default_panel.setStyleSheet("background: transparent; border: none;")
         default_layout = QVBoxLayout(self._default_panel)
         default_layout.setContentsMargins(0, 0, 0, 0)
-        default_layout.setSpacing(8)
+        default_layout.setSpacing(0)
 
-        overlays_group = QGroupBox("Overlays")
-        overlays_toggle_layout = QVBoxLayout(overlays_group)
+        # -- Overlays section --
+        overlays_section = QWidget()
+        overlays_section.setStyleSheet("background: transparent; border: none;")
+        overlays_vbox = QVBoxLayout(overlays_section)
+        overlays_vbox.setContentsMargins(14, 14, 14, 10)
+        overlays_vbox.setSpacing(8)
 
-        self._overlay_checkboxes = {}
-        self._overlay_edit_buttons = {}
-        add_layout = QHBoxLayout()
+        ov_header = QHBoxLayout()
+        ov_header.addWidget(self._make_section_header("Overlays"))
+        ov_header.addStretch()
         self._overlay_type_combo = QComboBox()
         self._overlay_type_combo.addItem("RPM Gauge", "rpm")
         self._overlay_type_combo.addItem("G-G Diagram", "gg")
         self._overlay_type_combo.addItem("GPS Track", "gps")
         self._overlay_type_combo.addItem("Bar", "bar")
         self._overlay_type_combo.addItem("Text", "text")
-        add_layout.addWidget(self._overlay_type_combo)
-        self._add_overlay_button = QPushButton("Add")
+        self._overlay_type_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._add_overlay_button = QPushButton("+ Add")
+        self._add_overlay_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._add_overlay_button.clicked.connect(self._add_overlay_from_selector)
-        add_layout.addWidget(self._add_overlay_button)
-        overlays_toggle_layout.addLayout(add_layout)
+        ov_header.addWidget(self._overlay_type_combo)
+        ov_header.addWidget(self._add_overlay_button)
+        overlays_vbox.addLayout(ov_header)
 
+        self._overlay_checkboxes = {}
+        self._overlay_edit_buttons = {}
         self._overlay_list_container = QWidget()
+        self._overlay_list_container.setStyleSheet("background: transparent; border: none;")
         self._overlay_list_layout = QVBoxLayout(self._overlay_list_container)
         self._overlay_list_layout.setContentsMargins(0, 0, 0, 0)
-        self._overlay_list_layout.setSpacing(6)
-        overlays_toggle_layout.addWidget(self._overlay_list_container)
-        default_layout.addWidget(overlays_group)
+        self._overlay_list_layout.setSpacing(4)
+        overlays_vbox.addWidget(self._overlay_list_container)
+        default_layout.addWidget(overlays_section)
+        default_layout.addWidget(self._make_divider())
 
-        info_group = QGroupBox("Session Info")
-        info_layout = QVBoxLayout(info_group)
+        # -- Session info section --
+        info_section = QWidget()
+        info_section.setStyleSheet("background: transparent; border: none;")
+        info_vbox = QVBoxLayout(info_section)
+        info_vbox.setContentsMargins(14, 10, 14, 10)
+        info_vbox.setSpacing(6)
+
+        info_hdr = QHBoxLayout()
+        info_hdr.addWidget(self._make_section_header("Session"))
+        info_hdr.addStretch()
+        self._info_toggle_button = QPushButton("Less")
+        self._info_toggle_button.setProperty("flat", True)
+        self._info_toggle_button.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {T.TEXT_MUTED};"
+            f" font-size: 10px; padding: 0; }}"
+            f"QPushButton:hover {{ color: {T.TEXT_PRIMARY}; }}"
+        )
+        self._info_toggle_button.clicked.connect(self._toggle_info)
+        info_hdr.addWidget(self._info_toggle_button)
+        info_vbox.addLayout(info_hdr)
+
         self._info_label = QLabel("No data loaded")
         self._info_label.setWordWrap(True)
-        info_layout.addWidget(self._info_label)
+        self._info_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px; line-height: 1.5;"
+        )
         self._info_expanded = True
-        self._info_toggle_button = QPushButton("Less Info")
-        self._info_toggle_button.clicked.connect(self._toggle_info)
-        info_layout.addWidget(self._info_toggle_button)
-        default_layout.addWidget(info_group)
+        info_vbox.addWidget(self._info_label)
+        default_layout.addWidget(info_section)
+        default_layout.addWidget(self._make_divider())
 
-        self._channels_group = QGroupBox("Channels")
-        channels_layout = QVBoxLayout(self._channels_group)
-        channels_layout.setContentsMargins(8, 8, 8, 8)
-        channels_layout.setSpacing(6)
-
-        channels_header = QHBoxLayout()
-        channels_label = QLabel("Select channels to plot")
-        channels_label.setStyleSheet("color: #cccccc;")
-        channels_header.addWidget(channels_label)
-        channels_header.addStretch()
-        channels_layout.addLayout(channels_header)
+        # -- Channels section --
+        self._channels_group = QWidget()
+        self._channels_group.setStyleSheet("background: transparent; border: none;")
+        channels_vbox = QVBoxLayout(self._channels_group)
+        channels_vbox.setContentsMargins(14, 10, 14, 10)
+        channels_vbox.setSpacing(8)
+        channels_vbox.addWidget(self._make_section_header("Channels"))
 
         self._channel_search = QLineEdit()
-        self._channel_search.setPlaceholderText("Search channels...")
+        self._channel_search.setPlaceholderText("Search channels…")
+        self._channel_search.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._channel_search.textChanged.connect(self._apply_channel_filter)
-        channels_layout.addWidget(self._channel_search)
+        channels_vbox.addWidget(self._channel_search)
 
         self._channels_scroll = QScrollArea()
         self._channels_scroll.setWidgetResizable(True)
@@ -599,15 +677,17 @@ class MainWindow(QMainWindow):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self._channels_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._channels_scroll.setStyleSheet("background: transparent; border: none;")
 
         self._channels_content = QWidget()
+        self._channels_content.setStyleSheet("background: transparent;")
         self._channels_content_layout = QVBoxLayout(self._channels_content)
         self._channels_content_layout.setContentsMargins(0, 0, 0, 0)
-        self._channels_content_layout.setSpacing(4)
+        self._channels_content_layout.setSpacing(2)
         self._channels_content_layout.addStretch()
 
         self._channels_scroll.setWidget(self._channels_content)
-        channels_layout.addWidget(self._channels_scroll)
+        channels_vbox.addWidget(self._channels_scroll, stretch=1)
 
         self._channel_checkboxes = {}
         self._all_channel_names = []
@@ -615,37 +695,62 @@ class MainWindow(QMainWindow):
 
         self._right_stack.addWidget(self._default_panel)
 
+        # ---- Edit panel -------------------------------------------
         self._edit_panel = QWidget()
+        self._edit_panel.setStyleSheet("background: transparent; border: none;")
         edit_layout = QVBoxLayout(self._edit_panel)
         edit_layout.setContentsMargins(0, 0, 0, 0)
-        edit_layout.setSpacing(8)
+        edit_layout.setSpacing(0)
+
+        # Edit panel header bar
+        edit_header = QWidget()
+        edit_header.setFixedHeight(44)
+        edit_header.setStyleSheet(
+            f"background-color: {T.BG_SURFACE};"
+            f" border-bottom: 1px solid {T.BORDER_SUBTLE}; border: none;"
+        )
+        edit_header_layout = QHBoxLayout(edit_header)
+        edit_header_layout.setContentsMargins(12, 0, 12, 0)
+        self._edit_back_button = QPushButton("← Back")
+        self._edit_back_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._edit_back_button.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {T.TEXT_SECONDARY};"
+            f" font-size: 12px; padding: 0; text-align: left; }}"
+            f"QPushButton:hover {{ color: {T.TEXT_PRIMARY}; }}"
+        )
+        self._edit_back_button.clicked.connect(self._cancel_overlay_edit)
+        edit_header_layout.addWidget(self._edit_back_button)
+        edit_header_layout.addStretch()
+        self._edit_save_button = QPushButton("Save")
+        self._edit_save_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._edit_save_button.setStyleSheet(
+            f"QPushButton {{ background-color: {T.ACCENT_MUTED}; border: 1px solid {T.ACCENT};"
+            f" color: {T.ACCENT}; border-radius: {T.RADIUS_SM}px; padding: 4px 12px;"
+            f" font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: {T.ACCENT}; color: #fff; }}"
+        )
+        self._edit_save_button.clicked.connect(self._save_overlay_edit)
+        edit_header_layout.addWidget(self._edit_save_button)
+        edit_layout.addWidget(edit_header)
 
         self._settings_panel = SettingsPanel()
         self._settings_panel.set_toggle_visible(False)
         self._settings_panel.overlay_updated.connect(self._on_overlay_settings_updated)
         edit_layout.addWidget(self._settings_panel, stretch=1)
 
-        edit_buttons_layout = QHBoxLayout()
-        self._edit_back_button = QPushButton("Back")
-        self._edit_back_button.clicked.connect(self._cancel_overlay_edit)
-        self._edit_save_button = QPushButton("Save")
-        self._edit_save_button.clicked.connect(self._save_overlay_edit)
-        edit_buttons_layout.addWidget(self._edit_back_button)
-        edit_buttons_layout.addStretch()
-        edit_buttons_layout.addWidget(self._edit_save_button)
-        edit_layout.addLayout(edit_buttons_layout)
-
         self._right_stack.addWidget(self._edit_panel)
         self._right_stack.setCurrentWidget(self._default_panel)
 
         content_splitter.addWidget(right_widget)
-        content_splitter.setSizes([1100, 300])
+        content_splitter.setSizes([1100, T.PANEL_WIDTH])
 
         main_layout.addWidget(content_splitter)
 
+        # ---- Status bar -------------------------------------------
         status_bar = QStatusBar()
         self.setStatusBar(status_bar)
         self._status_label = QLabel("No files loaded")
+        self._status_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         status_bar.addWidget(self._status_label)
 
         self._create_overlay_widgets()
@@ -811,23 +916,51 @@ class MainWindow(QMainWindow):
 
         for key in self._overlay_order:
             overlay = self._overlays[key]
-            row = QHBoxLayout()
+
+            row_widget = QWidget()
+            row_widget.setStyleSheet(
+                f"QWidget {{ background-color: {T.BG_HOVER};"
+                f" border-radius: {T.RADIUS_SM}px; border: 1px solid {T.BORDER_SUBTLE}; }}"
+                f"QWidget:hover {{ border-color: {T.BORDER_DEFAULT}; }}"
+            )
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(8, 4, 6, 4)
+            row.setSpacing(6)
+
             cb = QCheckBox(overlay.title)
             cb.setChecked(overlay.enabled)
+            cb.setStyleSheet(
+                f"QCheckBox {{ background: transparent; border: none; color: {T.TEXT_PRIMARY};"
+                f" font-size: 12px; }}"
+                f"QCheckBox::indicator {{ background-color: {T.BG_INPUT};"
+                f" border: 1px solid {T.BORDER_DEFAULT}; border-radius: {T.RADIUS_SM}px; }}"
+                f"QCheckBox::indicator:checked {{ background-color: {T.ACCENT};"
+                f" border-color: {T.ACCENT}; }}"
+            )
             cb.stateChanged.connect(
                 lambda state, k=key: self._on_overlay_toggled(k, state)
             )
+
             edit_button = QPushButton("Edit")
+            edit_button.setFixedSize(44, 22)
+            edit_button.setStyleSheet(
+                f"QPushButton {{ background: transparent; border: 1px solid {T.BORDER_DEFAULT};"
+                f" color: {T.TEXT_SECONDARY}; border-radius: {T.RADIUS_SM}px;"
+                f" font-size: 10px; padding: 0; }}"
+                f"QPushButton:hover {{ border-color: {T.ACCENT}; color: {T.ACCENT}; }}"
+                f"QPushButton:disabled {{ color: {T.TEXT_DISABLED};"
+                f" border-color: {T.BORDER_SUBTLE}; }}"
+            )
             edit_button.clicked.connect(
                 lambda _checked, k=key: self._start_overlay_edit(k)
             )
             edit_button.setEnabled(overlay.enabled)
+
             self._overlay_checkboxes[key] = cb
             self._overlay_edit_buttons[key] = edit_button
-            row.addWidget(cb)
-            row.addStretch()
+            row.addWidget(cb, stretch=1)
             row.addWidget(edit_button)
-            self._overlay_list_layout.addLayout(row)
+            self._overlay_list_layout.addWidget(row_widget)
 
     def _add_overlay_from_selector(self):
         overlay_type = self._overlay_type_combo.currentData()
@@ -881,10 +1014,6 @@ class MainWindow(QMainWindow):
         self._refresh_overlay_list()
 
     def _on_position_changed(self, time):
-        mins = int(time // 60)
-        secs = time % 60
-        self._timeline_label = self.findChild(QLabel, "")
-
         telemetry_time = time + self._sync_offset
         self._update_overlays_at_time(telemetry_time)
         self._multi_plot.set_current_time(telemetry_time)
@@ -1435,18 +1564,17 @@ class MainWindow(QMainWindow):
         self._multi_plot.set_selection_window(start_time, end_time)
 
     def _update_status(self):
+        import os
         parts = []
         if self._ld_path:
-            import os
-
             parts.append(f"LD: {os.path.basename(self._ld_path)}")
         if self._video_path:
-            import os
-
             parts.append(f"Video: {os.path.basename(self._video_path)}")
-        if self._sync_offset != 0:
-            parts.append(f"Sync: {self._sync_offset:+.3f}s")
-        self._status_label.setText(" | ".join(parts) if parts else "No files loaded")
+        self._status_label.setText("  ·  ".join(parts) if parts else "No files loaded")
+        # Update sync offset in toolbar label
+        offset = self._sync_offset
+        sign = "+" if offset >= 0 else ""
+        self._sync_label.setText(f"Sync  {sign}{offset:.3f} s")
         self._update_sync_label()
 
     def _update_sync_label(self):

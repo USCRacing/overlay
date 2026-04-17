@@ -15,6 +15,7 @@ from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
 from widgets.range_slider import RangeSlider
+import utils.theme as T
 
 
 DEFAULT_OVERLAY_STYLE = {"anchor": "top_left", "padding": (20, 20)}
@@ -50,11 +51,12 @@ class VideoPlayer(QWidget):
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(0)
 
+        # Video viewport
         self._scene = QGraphicsScene(self)
         self._view = QGraphicsView(self._scene)
-        self._view.setStyleSheet("background-color: #1a1a1a;")
+        self._view.setStyleSheet(f"background-color: {T.BG_APP}; border: none;")
         self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -65,15 +67,32 @@ class VideoPlayer(QWidget):
         )
         layout.addWidget(self._view)
 
-        controls_layout = QHBoxLayout()
-        controls_layout.setContentsMargins(8, 4, 8, 4)
+        # Transport bar
+        controls_bar = QWidget()
+        controls_bar.setFixedHeight(44)
+        controls_bar.setStyleSheet(
+            f"background-color: {T.BG_SURFACE};"
+            f" border-top: 1px solid {T.BORDER_SUBTLE};"
+        )
+        controls_layout = QHBoxLayout(controls_bar)
+        controls_layout.setContentsMargins(10, 0, 10, 0)
+        controls_layout.setSpacing(8)
 
+        # Play / pause button — drawn with Unicode symbols for clarity
         self._play_button = QPushButton()
         self._play_button.setFixedSize(32, 32)
-        self._play_button.setText(">")
+        self._play_button.setText("▶")
+        self._play_button.setStyleSheet(
+            f"QPushButton {{ background-color: {T.BG_HOVER}; border: 1px solid {T.BORDER_DEFAULT};"
+            f" border-radius: 16px; color: {T.TEXT_PRIMARY}; font-size: 11px; }}"
+            f"QPushButton:hover {{ background-color: {T.ACCENT_MUTED}; border-color: {T.ACCENT};"
+            f" color: {T.ACCENT}; }}"
+            f"QPushButton:pressed {{ background-color: {T.ACCENT}; color: #fff; }}"
+        )
         self._play_button.clicked.connect(self._on_play_clicked)
         controls_layout.addWidget(self._play_button)
 
+        # Timeline slider
         self._seek_slider = RangeSlider()
         self._seek_slider.setRange(0, 0)
         self._seek_slider.setValues(0, 0)
@@ -82,13 +101,17 @@ class VideoPlayer(QWidget):
         self._seek_slider.playhead_moved.connect(self._on_slider_moved)
         self._seek_slider.playhead_change_finished.connect(self._on_slider_seek)
         self._seek_slider.range_changed.connect(self._on_range_changed)
-        controls_layout.addWidget(self._seek_slider)
+        controls_layout.addWidget(self._seek_slider, stretch=1)
 
+        # Time label
         self._time_label = QLabel("00:00 / 00:00")
-        self._time_label.setStyleSheet("color: white;")
+        self._time_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
+        )
+        self._time_label.setFixedWidth(90)
         controls_layout.addWidget(self._time_label)
 
-        layout.addLayout(controls_layout)
+        layout.addWidget(controls_bar)
 
         self._slider_pressed = False
         self._selection_start = 0.0
@@ -130,10 +153,10 @@ class VideoPlayer(QWidget):
 
     def _on_state_changed(self):
         if self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-            self._play_button.setText("||")
+            self._play_button.setText("⏸")
             self._update_timer.start()
         else:
-            self._play_button.setText(">")
+            self._play_button.setText("▶")
             self._update_timer.stop()
         self.state_changed.emit()
 

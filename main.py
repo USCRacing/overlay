@@ -4,122 +4,7 @@ import sys
 from PyQt6.QtWidgets import QApplication
 
 from config import Config
-
-
-def apply_dark_style(app):
-    app.setStyle("Fusion")
-    dark_palette = app.palette()
-    from PyQt6.QtGui import QColor
-    from PyQt6.QtCore import Qt
-
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active, dark_palette.ColorRole.Window, QColor("#1a1a1a")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.WindowText,
-        QColor("#ffffff"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active, dark_palette.ColorRole.Base, QColor("#2d2d2d")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.AlternateBase,
-        QColor("#3d3d3d"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.ToolTipBase,
-        QColor("#ffffff"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.ToolTipText,
-        QColor("#ffffff"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active, dark_palette.ColorRole.Text, QColor("#ffffff")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active, dark_palette.ColorRole.Button, QColor("#3d3d3d")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.ButtonText,
-        QColor("#ffffff"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.BrightText,
-        QColor("#ff6b35"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active, dark_palette.ColorRole.Link, QColor("#ff6b35")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.Highlight,
-        QColor("#ff6b35"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Active,
-        dark_palette.ColorRole.HighlightedText,
-        QColor("#ffffff"),
-    )
-
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive,
-        dark_palette.ColorRole.Window,
-        QColor("#1a1a1a"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive,
-        dark_palette.ColorRole.WindowText,
-        QColor("#aaaaaa"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive, dark_palette.ColorRole.Base, QColor("#2d2d2d")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive, dark_palette.ColorRole.Text, QColor("#aaaaaa")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive,
-        dark_palette.ColorRole.Button,
-        QColor("#3d3d3d"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Inactive,
-        dark_palette.ColorRole.ButtonText,
-        QColor("#aaaaaa"),
-    )
-
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Disabled,
-        dark_palette.ColorRole.Window,
-        QColor("#1a1a1a"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Disabled,
-        dark_palette.ColorRole.WindowText,
-        QColor("#555555"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Disabled, dark_palette.ColorRole.Text, QColor("#555555")
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Disabled,
-        dark_palette.ColorRole.Button,
-        QColor("#2d2d2d"),
-    )
-    dark_palette.setColor(
-        dark_palette.ColorGroup.Disabled,
-        dark_palette.ColorRole.ButtonText,
-        QColor("#555555"),
-    )
-
-    app.setPalette(dark_palette)
+from utils.theme import apply_theme
 
 
 def parse_arguments():
@@ -138,7 +23,7 @@ def main():
     app.setApplicationVersion("1.0.0")
     app.setOrganizationName("USC Racing")
 
-    apply_dark_style(app)
+    apply_theme(app)
 
     config = Config()
     if args.config:

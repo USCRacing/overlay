@@ -1,7 +1,10 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout
-from PyQt6.QtCore import Qt, pyqtSignal
-import pyqtgraph as pg
 import numpy as np
+import pyqtgraph as pg
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QColor
+
+import utils.theme as T
 
 
 class ChannelPlot(QWidget):
@@ -17,7 +20,7 @@ class ChannelPlot(QWidget):
         self._channel_name = ""
         self._time_offset = 0.0
         self._window_size = 10.0
-        self._color = (0, 255, 0)
+        self._color = (255, 107, 53)
         self._selection_region = None
         self._selection_width = None
         self._selection_updating = False
@@ -26,32 +29,72 @@ class ChannelPlot(QWidget):
         self._dragging_region = False
         self._setup_ui()
 
+    # ------------------------------------------------------------------ Setup
     def _setup_ui(self):
-        self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(0, 0, 0, 0)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        pg.setConfigOption("background", "#1e1e1e")
-        pg.setConfigOption("foreground", "w")
+        # Channel name label strip at the top of each plot
+        header = QWidget()
+        header.setFixedHeight(20)
+        header.setStyleSheet(
+            f"background-color: {T.BG_SURFACE}; border: none;"
+        )
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(10, 0, 10, 0)
+        header_layout.setSpacing(6)
 
+        self._name_label = QLabel("")
+        self._name_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 10px; font-weight: 600;"
+            f" letter-spacing: 0.5px; background: transparent;"
+        )
+        header_layout.addWidget(self._name_label)
+
+        self._value_label = QLabel("")
+        self._value_label.setStyleSheet(
+            f"color: {T.TEXT_PRIMARY}; font-size: 10px; font-weight: 700;"
+            f" background: transparent;"
+        )
+        header_layout.addWidget(self._value_label)
+        header_layout.addStretch()
+
+        self._range_label = QLabel("")
+        self._range_label.setStyleSheet(
+            f"color: {T.TEXT_DISABLED}; font-size: 10px; background: transparent;"
+        )
+        header_layout.addWidget(self._range_label)
+
+        outer.addWidget(header)
+
+        # Plot widget
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.3)
-        self.plot_widget.setLabel("left", "Value")
-        self.plot_widget.setLabel("bottom", "Time", units="s")
+        self._style_plot_widget()
+        outer.addWidget(self.plot_widget)
 
+        # Data curve
+        color_qc = QColor(*self._color) if isinstance(self._color, tuple) else QColor(self._color)
         self.data_curve = self.plot_widget.plot(
-            [], [], pen=pg.mkPen(color=self._color, width=1)
+            [], [], pen=pg.mkPen(color=color_qc, width=1.5)
         )
 
+        # Playhead line — cyan, matches range slider
         self.position_line = pg.InfiniteLine(
-            pos=0, angle=90, pen=pg.mkPen(color=(255, 0, 0), width=2)
+            pos=0,
+            angle=90,
+            pen=pg.mkPen(color=T.DATA_CYAN, width=1, style=Qt.PenStyle.SolidLine),
         )
         self.plot_widget.addItem(self.position_line)
 
+        # Sync selection region
+        region_brush = pg.mkBrush(QColor(T.ACCENT).darker(120))
+        region_brush.setColor(QColor(255, 107, 53, 35))
         self._selection_region = pg.LinearRegionItem(
             values=[0, 1],
             movable=False,
-            brush=pg.mkBrush(255, 107, 53, 50),
-            pen=pg.mkPen(color=(255, 107, 53), width=1),
+            brush=region_brush,
+            pen=pg.mkPen(color=T.ACCENT, width=1, style=Qt.PenStyle.DashLine),
         )
         for line in self._selection_region.lines:
             line.setMovable(False)
@@ -63,10 +106,59 @@ class ChannelPlot(QWidget):
             self._on_region_change_finished
         )
 
-        self.layout.addWidget(self.plot_widget)
-
         self.plot_widget.scene().sigMouseClicked.connect(self._on_click)
 
+    def _style_plot_widget(self):
+        """Apply the design system to the pyqtgraph plot widget."""
+        pw = self.plot_widget
+        pi = pw.getPlotItem()
+
+        # Background
+        pw.setBackground(T.PLOT_BG)
+
+        # Grid — two-level hierarchy
+        pw.showGrid(x=True, y=True, alpha=1.0)
+        pi.getAxis("left").setGrid(60)
+        pi.getAxis("bottom").setGrid(60)
+
+        # Axis styling
+        axis_pen = pg.mkPen(color=T.BORDER_SUBTLE, width=1)
+        tick_pen = pg.mkPen(color=T.PLOT_AXIS_TEXT)
+        for axis_name in ("left", "bottom", "top", "right"):
+            ax = pi.getAxis(axis_name)
+            ax.setPen(axis_pen)
+            ax.setTextPen(tick_pen)
+            ax.setTickFont(T.font_label())
+
+        # Hide right/top axes
+        pi.showAxis("right", False)
+        pi.showAxis("top", False)
+
+        # Remove built-in title (we use the header strip)
+        pi.setTitle("")
+
+        # Axis labels — minimal, just units hint
+        pi.getAxis("left").setLabel("", color=T.PLOT_AXIS_TEXT)
+        pi.getAxis("bottom").setLabel("", color=T.PLOT_AXIS_TEXT)
+
+        # Disable auto-range (manual management)
+        pw.enableAutoRange(False)
+
+        # Disable default mouse zoom/pan so clicks work for seek
+        pw.setMouseEnabled(x=False, y=False)
+        pw.getPlotItem().setMenuEnabled(False)
+        pw.getPlotItem().hideButtons()
+
+        # Auto-downsampling for performance and clean appearance
+        self.data_curve = self.plot_widget.plot(
+            [], [], pen=pg.mkPen(color=QColor(*self._color), width=1.5),
+        )
+        if hasattr(self.data_curve, "setDownsampling"):
+            self.data_curve.setDownsampling(auto=True, method="peak")
+        if hasattr(self.data_curve, "setClipToView"):
+            self.data_curve.setClipToView(True)
+
+    # ------------------------------------------------------------------ Public API
     def channel_data(self):
         return self._channel_data
 
@@ -81,20 +173,29 @@ class ChannelPlot(QWidget):
 
     def set_channel_name(self, name):
         self._channel_name = name
-        self.plot_widget.setTitle(name)
+        # Display in the header strip (uppercase, compact)
+        self._name_label.setText(name.upper())
 
     def set_color(self, color):
         self._color = color
-        self.data_curve.setPen(pg.mkPen(color=color, width=1))
+        if isinstance(color, tuple):
+            qc = QColor(*color)
+        else:
+            qc = QColor(color)
+        self.data_curve.setPen(pg.mkPen(color=qc, width=1.5))
+        # Also update name label color to match the channel
+        self._name_label.setStyleSheet(
+            f"color: rgb({qc.red()},{qc.green()},{qc.blue()});"
+            f" font-size: 10px; font-weight: 600; letter-spacing: 0.5px;"
+            f" background: transparent;"
+        )
 
     def set_data(self, data, time_array):
         self._channel_data = np.asarray(data) if data is not None else None
         self._time_array = np.asarray(time_array) if time_array is not None else None
 
         if self._channel_data is not None and self._time_array is not None:
-            finite_mask = np.isfinite(self._channel_data) & np.isfinite(
-                self._time_array
-            )
+            finite_mask = np.isfinite(self._channel_data) & np.isfinite(self._time_array)
             if np.any(finite_mask):
                 self._channel_data = self._channel_data[finite_mask]
                 self._time_array = self._time_array[finite_mask]
@@ -127,12 +228,21 @@ class ChannelPlot(QWidget):
             time = max(min_time, min(max_time, time))
         self.position_line.setPos(time)
 
+        # Update live value in header
+        if self._channel_data is not None and self._time_array is not None and len(self._time_array) > 0:
+            idx = np.searchsorted(self._time_array, time)
+            idx = min(max(0, idx), len(self._channel_data) - 1)
+            val = self._channel_data[idx]
+            if np.isfinite(val):
+                self._value_label.setText(f"{val:.2g}")
+            else:
+                self._value_label.setText("")
+
         if self._lock_window:
             return
 
         view_range = self.plot_widget.viewRange()
         x_min, x_max = view_range[0]
-
         margin = (x_max - x_min) * 0.1
 
         if time < x_min + margin or time > x_max - margin:
@@ -204,16 +314,16 @@ class ChannelPlot(QWidget):
                     if np.isfinite(y_min) and np.isfinite(y_max):
                         if max(abs(y_min), abs(y_max)) > 1e30:
                             return
-                        margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-                        self.plot_widget.setYRange(
-                            y_min - margin, y_max + margin, padding=0
-                        )
+                        margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
+                        self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
+                        self._range_label.setText(f"{y_min:.3g} – {y_max:.3g}")
 
         if emit:
             self.selection_moved.emit(start_time, end_time)
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)
+        self._range_label.setText(f"{y_min:.3g} – {y_max:.3g}")
 
     def link_x_axis(self, other_plot):
         if isinstance(other_plot, ChannelPlot):
@@ -222,6 +332,7 @@ class ChannelPlot(QWidget):
     def unlink_x_axis(self):
         self.plot_widget.setXLink(None)
 
+    # ------------------------------------------------------------------ Internal
     def _on_click(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.scenePos()
@@ -252,66 +363,39 @@ class ChannelPlot(QWidget):
                 end_time = min(max_time, start_time + 0.001)
         return start_time, end_time
 
+    def _max_time_span(self):
+        if self._time_array is None or len(self._time_array) == 0:
+            return None
+        return float(self._time_array[-1]) - float(self._time_array[0])
+
     def _on_region_changed(self):
         if self._selection_updating:
             return
         if self._selection_region is None:
             return
 
+        region = self._selection_region.getRegion()
+        start_time, end_time = region[0], region[1]
+
+        if self._last_region is not None:
+            old_start, old_end = self._last_region
+            delta = start_time - old_start
+            if self._selection_width is not None:
+                end_time = start_time + self._selection_width
+
+        start_time, end_time = self._clamp_region(start_time, end_time)
+
         if not self._dragging_region:
             self._dragging_region = True
             self.selection_drag_started.emit()
-
-        region = self._selection_region.getRegion()
-        start_time = float(region[0])
-        end_time = float(region[1])
-        if self._selection_width is None:
-            self._selection_width = max(0.001, end_time - start_time)
-
-        fixed_width = self._selection_width
-        width = end_time - start_time
-        if abs(width - fixed_width) > 1e-6:
-            prev_start, prev_end = self._last_region or (start_time, end_time)
-            if abs(start_time - prev_start) > abs(end_time - prev_end):
-                end_time = start_time + fixed_width
-            else:
-                start_time = end_time - fixed_width
-
-        if self._time_array is not None and len(self._time_array) > 0:
-            min_time = float(self._time_array[0])
-            max_time = float(self._time_array[-1])
-            if start_time < min_time:
-                start_time = min_time
-                end_time = start_time + fixed_width
-            if end_time > max_time:
-                end_time = max_time
-                start_time = end_time - fixed_width
 
         self._selection_updating = True
         self._selection_region.setRegion((start_time, end_time))
         self._selection_updating = False
         self._last_region = (start_time, end_time)
-        self._lock_window = True
         self._apply_window(start_time, end_time, emit=True)
 
     def _on_region_change_finished(self):
         if self._dragging_region:
             self._dragging_region = False
             self.selection_drag_finished.emit()
-
-    def _max_time_span(self):
-        if self._time_array is None or len(self._time_array) == 0:
-            return None
-        min_time = float(self._time_array[0])
-        max_time = float(self._time_array[-1])
-        if not np.isfinite(min_time) or not np.isfinite(max_time):
-            return None
-        return max(0.001, max_time - min_time)
-
-    def clear(self):
-        self._channel_data = None
-        self._time_array = None
-        self.data_curve.setData([], [])
-        self.position_line.setPos(0)
-        if self._selection_region is not None:
-            self._selection_region.hide()

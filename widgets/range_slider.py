@@ -1,6 +1,8 @@
 from PyQt6.QtWidgets import QWidget, QSizePolicy
 from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QLinearGradient
+
+import utils.theme as T
 
 
 class RangeSlider(QWidget):
@@ -11,6 +13,11 @@ class RangeSlider(QWidget):
     playhead_pressed = pyqtSignal()
     playhead_released = pyqtSignal()
 
+    _TRACK_H      = 4
+    _HANDLE_R     = 6
+    _PLAYHEAD_W   = 2
+    _PADDING      = 12
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._minimum = 0
@@ -19,21 +26,19 @@ class RangeSlider(QWidget):
         self._end_value = 100
         self._playhead_value = 0
         self._drag_mode = None
+        self._hover_mode = None
 
-        self._track_height = 6
-        self._handle_radius = 7
-        self._playhead_width = 2
-        self._padding = 10
-
-        self._track_color = QColor("#3a3a3a")
-        self._range_color = QColor("#ff6b35")
-        self._handle_color = QColor("#f0f0f0")
-        self._playhead_color = QColor("#4a9eff")
-
-        self.setMinimumHeight(24)
+        self.setMinimumHeight(28)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
 
+        # Colors derived from theme
+        self._track_color   = QColor(T.BORDER_SUBTLE)
+        self._range_color   = QColor(T.ACCENT)
+        self._handle_color  = QColor(T.TEXT_PRIMARY)
+        self._playhead_color = QColor(T.DATA_CYAN)
+
+    # ------------------------------------------------------------------ API
     def setRange(self, minimum, maximum):
         self._minimum = int(minimum)
         self._maximum = int(maximum)
@@ -53,9 +58,7 @@ class RangeSlider(QWidget):
         changed = (start != self._start_value) or (end != self._end_value)
         self._start_value = start
         self._end_value = end
-        self._playhead_value = max(
-            self._minimum, min(self._maximum, self._playhead_value)
-        )
+        self._playhead_value = max(self._minimum, min(self._maximum, self._playhead_value))
         if changed:
             self.range_changed.emit(self._start_value, self._end_value)
         self.update()
@@ -83,14 +86,21 @@ class RangeSlider(QWidget):
     def playheadValue(self):
         return self._playhead_value
 
-    def _value_to_pos(self, value):
+    # ------------------------------------------------------------------ Geometry
+    def _track_rect(self) -> QRectF:
+        cy = self.height() / 2
+        left = self._PADDING
+        right = self.width() - self._PADDING
+        return QRectF(left, cy - self._TRACK_H / 2, right - left, self._TRACK_H)
+
+    def _value_to_pos(self, value: int) -> float:
         track = self._track_rect()
         if self._maximum == self._minimum:
             return track.left()
         ratio = (value - self._minimum) / (self._maximum - self._minimum)
         return track.left() + ratio * track.width()
 
-    def _pos_to_value(self, x):
+    def _pos_to_value(self, x: float) -> int:
         track = self._track_rect()
         if track.width() <= 0:
             return self._minimum
@@ -98,33 +108,23 @@ class RangeSlider(QWidget):
         value = self._minimum + ratio * (self._maximum - self._minimum)
         return int(round(max(self._minimum, min(self._maximum, value))))
 
-    def _track_rect(self):
-        left = self._padding
-        right = self.width() - self._padding
-        center_y = self.height() / 2
-        return QRectF(
-            left, center_y - self._track_height / 2, right - left, self._track_height
-        )
-
-    def _hit_test(self, pos_x):
+    def _hit_test(self, pos_x: float) -> str | None:
         start_x = self._value_to_pos(self._start_value)
-        end_x = self._value_to_pos(self._end_value)
-        play_x = self._value_to_pos(self._playhead_value)
+        end_x   = self._value_to_pos(self._end_value)
+        play_x  = self._value_to_pos(self._playhead_value)
 
-        def dist(a, b):
-            return abs(a - b)
+        h_thresh = self._HANDLE_R + 5
+        p_thresh = self._HANDLE_R + 3
 
-        handle_threshold = self._handle_radius + 4
-        play_threshold = self._handle_radius + 2
-
-        if dist(pos_x, start_x) <= handle_threshold:
+        if abs(pos_x - start_x) <= h_thresh:
             return "start"
-        if dist(pos_x, end_x) <= handle_threshold:
+        if abs(pos_x - end_x) <= h_thresh:
             return "end"
-        if dist(pos_x, play_x) <= play_threshold:
+        if abs(pos_x - play_x) <= p_thresh:
             return "playhead"
         return None
 
+    # ------------------------------------------------------------------ Mouse
     def mousePressEvent(self, a0):
         if a0.button() != Qt.MouseButton.LeftButton:
             return
@@ -147,9 +147,20 @@ class RangeSlider(QWidget):
         self.update()
 
     def mouseMoveEvent(self, a0):
-        if not self._drag_mode:
-            return
         pos_x = a0.position().x()
+        # Update hover state for cursor feedback
+        old_hover = self._hover_mode
+        self._hover_mode = self._hit_test(pos_x) if not self._drag_mode else self._drag_mode
+        if old_hover != self._hover_mode:
+            self.update()
+
+        if not self._drag_mode:
+            cursor = (Qt.CursorShape.SizeHorCursor
+                      if self._hover_mode in ("start", "end", "playhead")
+                      else Qt.CursorShape.ArrowCursor)
+            self.setCursor(cursor)
+            return
+
         value = self._pos_to_value(pos_x)
         if self._drag_mode == "start":
             if value > self._end_value:
@@ -173,40 +184,57 @@ class RangeSlider(QWidget):
         elif self._drag_mode in ("start", "end"):
             self.range_change_finished.emit(self._start_value, self._end_value)
         self._drag_mode = None
+        self.update()
 
+    def leaveEvent(self, a0):
+        self._hover_mode = None
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    # ------------------------------------------------------------------ Paint
     def paintEvent(self, a0):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         track = self._track_rect()
+        cy = track.center().y()
+
+        # Track background
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(self._track_color))
-        painter.drawRoundedRect(track, 3, 3)
+        painter.drawRoundedRect(track, 2, 2)
 
+        # Selected range fill
         start_x = self._value_to_pos(self._start_value)
-        end_x = self._value_to_pos(self._end_value)
+        end_x   = self._value_to_pos(self._end_value)
         range_rect = QRectF(start_x, track.top(), end_x - start_x, track.height())
-        painter.setBrush(QBrush(self._range_color))
-        painter.drawRoundedRect(range_rect, 3, 3)
+        range_color = QColor(self._range_color)
+        painter.setBrush(QBrush(range_color))
+        painter.drawRoundedRect(range_rect, 2, 2)
 
-        painter.setBrush(QBrush(self._handle_color))
-        painter.setPen(QPen(QColor("#2a2a2a"), 1))
-        painter.drawEllipse(
-            QPointF(start_x, track.center().y()),
-            self._handle_radius,
-            self._handle_radius,
-        )
-        painter.drawEllipse(
-            QPointF(end_x, track.center().y()),
-            self._handle_radius,
-            self._handle_radius,
-        )
+        # Range handles
+        for hx, mode in ((start_x, "start"), (end_x, "end")):
+            hovered = self._hover_mode == mode or self._drag_mode == mode
+            r = self._HANDLE_R + (1 if hovered else 0)
+            color = QColor(self._range_color) if hovered else QColor(self._handle_color)
+            painter.setBrush(QBrush(color))
+            painter.setPen(QPen(QColor(T.BG_APP), 2))
+            painter.drawEllipse(QPointF(hx, cy), r, r)
 
+        # Playhead line — taller than track, subtle glow cap
         play_x = self._value_to_pos(self._playhead_value)
-        painter.setPen(QPen(self._playhead_color, self._playhead_width))
-        painter.drawLine(
-            int(play_x),
-            int(track.top() - 6),
-            int(play_x),
-            int(track.bottom() + 6),
-        )
+        ph_top    = track.top() - 7
+        ph_bottom = track.bottom() + 7
+        hovered_ph = self._hover_mode == "playhead" or self._drag_mode == "playhead"
+
+        # Thin line
+        pen = QPen(self._playhead_color, self._PLAYHEAD_W)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawLine(int(play_x), int(ph_top), int(play_x), int(ph_bottom))
+
+        # Small circle cap at top
+        ph_r = 4 if hovered_ph else 3
+        painter.setBrush(QBrush(self._playhead_color))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(play_x, ph_top), ph_r, ph_r)

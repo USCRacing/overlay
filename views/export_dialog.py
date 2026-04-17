@@ -8,8 +8,14 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QFileDialog,
     QProgressBar,
+    QFrame,
+    QWidget,
+    QSizePolicy,
 )
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import pyqtSignal, Qt
+from PyQt6.QtGui import QColor
+
+import utils.theme as T
 
 
 class ExportDialog(QDialog):
@@ -20,57 +26,158 @@ class ExportDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Export Video")
         self.setModal(True)
+        self.setMinimumWidth(480)
         self._setup_ui()
 
+    def _section_label(self, text: str) -> QLabel:
+        lbl = QLabel(text.upper())
+        lbl.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px; font-weight: 600;"
+            f" letter-spacing: 0.8px; padding: 0; margin: 0;"
+        )
+        return lbl
+
+    def _divider(self) -> QFrame:
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {T.BORDER_SUBTLE}; border: none;")
+        return line
+
     def _setup_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        self.setStyleSheet(
+            f"QDialog {{ background-color: {T.BG_PANEL}; }}"
+        )
 
-        quality_layout = QHBoxLayout()
-        quality_label = QLabel("Quality")
-        self.quality_combo = QComboBox()
-        self.quality_combo.addItem("Source", "source")
-        self.quality_combo.addItem("1080p", "1080p")
-        quality_layout.addWidget(quality_label)
-        quality_layout.addWidget(self.quality_combo)
-        layout.addLayout(quality_layout)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        path_layout = QHBoxLayout()
-        path_label = QLabel("Output")
-        self.path_edit = QLineEdit()
-        browse_button = QPushButton("Browse")
-        browse_button.clicked.connect(self._browse)
-        path_layout.addWidget(path_label)
-        path_layout.addWidget(self.path_edit, stretch=1)
-        path_layout.addWidget(browse_button)
-        layout.addLayout(path_layout)
+        # Header bar
+        header = QWidget()
+        header.setFixedHeight(48)
+        header.setStyleSheet(
+            f"background-color: {T.BG_SURFACE};"
+            f" border-bottom: 1px solid {T.BORDER_SUBTLE};"
+        )
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 0, 20, 0)
+        title_label = QLabel("Export Video")
+        title_label.setStyleSheet(
+            f"color: {T.TEXT_PRIMARY}; font-size: 14px; font-weight: 600;"
+            f" background: transparent;"
+        )
+        header_layout.addWidget(title_label)
+        outer.addWidget(header)
 
+        # Body
+        body = QWidget()
+        body.setStyleSheet(f"background: {T.BG_PANEL};")
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(20, 20, 20, 20)
+        body_layout.setSpacing(14)
+
+        # Export info summary
         self.info_label = QLabel("")
         self.info_label.setWordWrap(True)
-        layout.addWidget(self.info_label)
+        self.info_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
+            f" background-color: {T.BG_HOVER}; border-radius: {T.RADIUS_MD}px;"
+            f" padding: 8px 12px; border: 1px solid {T.BORDER_SUBTLE};"
+        )
+        body_layout.addWidget(self.info_label)
 
+        # Quality row
+        quality_row = QHBoxLayout()
+        quality_row.addWidget(self._section_label("Quality"))
+        quality_row.addStretch()
+        self.quality_combo = QComboBox()
+        self.quality_combo.addItem("Source Quality", "source")
+        self.quality_combo.addItem("1080p", "1080p")
+        self.quality_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self.quality_combo.setFixedWidth(160)
+        quality_row.addWidget(self.quality_combo)
+        body_layout.addLayout(quality_row)
+
+        body_layout.addWidget(self._divider())
+
+        # Output path
+        body_layout.addWidget(self._section_label("Output File"))
+        path_row = QHBoxLayout()
+        self.path_edit = QLineEdit()
+        self.path_edit.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self.path_edit.setPlaceholderText("Choose output path…")
+        browse_button = QPushButton("Browse")
+        browse_button.setFixedSize(72, T.CONTROL_HEIGHT_SM)
+        browse_button.clicked.connect(self._browse)
+        path_row.addWidget(self.path_edit, stretch=1)
+        path_row.addWidget(browse_button)
+        body_layout.addLayout(path_row)
+
+        body_layout.addWidget(self._divider())
+
+        # Progress
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
+        self.status_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
+        )
+        body_layout.addWidget(self.status_label)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        layout.addWidget(self.progress_bar)
+        self.progress_bar.setFixedHeight(4)
+        self.progress_bar.setTextVisible(False)
+        body_layout.addWidget(self.progress_bar)
 
-        buttons_layout = QHBoxLayout()
+        body_layout.addStretch()
+        outer.addWidget(body, stretch=1)
+
+        # Footer buttons
+        footer = QWidget()
+        footer.setFixedHeight(54)
+        footer.setStyleSheet(
+            f"background-color: {T.BG_SURFACE};"
+            f" border-top: 1px solid {T.BORDER_SUBTLE};"
+        )
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(20, 0, 20, 0)
+        footer_layout.setSpacing(10)
+
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self.cancel_button.clicked.connect(self.cancel_requested.emit)
-        self.export_button = QPushButton("Export")
-        self.export_button.clicked.connect(self.export_requested.emit)
+        footer_layout.addWidget(self.cancel_button)
+
+        footer_layout.addStretch()
+
         self.done_button = QPushButton("Done")
+        self.done_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self.done_button.setFixedWidth(90)
+        self.done_button.setStyleSheet(
+            f"QPushButton {{ background-color: {T.SUCCESS}; border: 1px solid {T.SUCCESS};"
+            f" color: #fff; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
+            f"QPushButton:hover {{ background-color: #4edfac; }}"
+        )
         self.done_button.clicked.connect(self.accept)
         self.done_button.hide()
-        buttons_layout.addWidget(self.cancel_button)
-        buttons_layout.addStretch()
-        buttons_layout.addWidget(self.export_button)
-        buttons_layout.addWidget(self.done_button)
-        layout.addLayout(buttons_layout)
+        footer_layout.addWidget(self.done_button)
+
+        self.export_button = QPushButton("Export")
+        self.export_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self.export_button.setFixedWidth(90)
+        self.export_button.setStyleSheet(
+            f"QPushButton {{ background-color: {T.ACCENT}; border: 1px solid {T.ACCENT};"
+            f" color: #fff; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
+            f"QPushButton:hover {{ background-color: {T.ACCENT_HOVER}; }}"
+            f"QPushButton:disabled {{ background-color: {T.BG_HOVER};"
+            f" border-color: {T.BORDER_SUBTLE}; color: {T.TEXT_DISABLED}; }}"
+        )
+        self.export_button.clicked.connect(self.export_requested.emit)
+        footer_layout.addWidget(self.export_button)
+
+        outer.addWidget(footer)
 
     def _browse(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -82,7 +189,7 @@ class ExportDialog(QDialog):
     def set_info(self, start_time, end_time):
         duration = max(0.0, end_time - start_time)
         self.info_label.setText(
-            f"Start: {start_time:.3f}s  End: {end_time:.3f}s  Duration: {duration:.3f}s"
+            f"Start: {start_time:.3f} s  ·  End: {end_time:.3f} s  ·  Duration: {duration:.3f} s"
         )
 
     def set_status(self, text):

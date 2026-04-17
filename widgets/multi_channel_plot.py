@@ -2,6 +2,7 @@ from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QElapsedTimer
 from .channel_plot import ChannelPlot
 import numpy as np
+import utils.theme as T
 
 
 class MultiChannelPlot(QWidget):
@@ -28,7 +29,7 @@ class MultiChannelPlot(QWidget):
     def _setup_ui(self):
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
-        self.main_layout.setSpacing(2)
+        self.main_layout.setSpacing(0)
 
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
@@ -36,11 +37,15 @@ class MultiChannelPlot(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setStyleSheet(
+            f"QScrollArea {{ background: {T.PLOT_BG}; border: none; }}"
+        )
 
         self.scroll_content = QWidget()
+        self.scroll_content.setStyleSheet(f"background: {T.PLOT_BG};")
         self.scroll_layout = QVBoxLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(0, 0, 0, 0)
-        self.scroll_layout.setSpacing(2)
+        self.scroll_layout.setSpacing(1)
         self.scroll_layout.addStretch()
 
         self.scroll_area.setWidget(self.scroll_content)
@@ -234,10 +239,11 @@ class MultiChannelPlot(QWidget):
 
     def resizeEvent(self, a0):
         super().resizeEvent(a0)
+        n = max(1, len(self._channel_plots))
+        # Minimum 90 px per plot; distribute height evenly if more space available
+        per_plot = max(90, self.height() // n)
         for plot in self._channel_plots.values():
-            plot.setMinimumHeight(
-                max(100, self.height() // max(1, len(self._channel_plots)))
-            )
+            plot.setMinimumHeight(per_plot)
 
     def eventFilter(self, a0, a1):
         if a1.type() == a1.Type.MouseButtonPress:

@@ -1,6 +1,8 @@
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtGui import QPainter, QColor, QFont
-from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
+from PyQt6.QtCore import Qt, QRectF
+
+import utils.theme as T
 
 
 class TextOverlay(QWidget):
@@ -8,8 +10,8 @@ class TextOverlay(QWidget):
         super().__init__(parent)
         self._value = None
         self._format = "{value}"
-        self._text_color = QColor("#ffffff")
-        self._font_size = 18
+        self._text_color = QColor(T.TEXT_PRIMARY)
+        self._font_size = 16
         self._background_color = QColor(235, 235, 235)
         self._background_opacity = 0.35
         self.setFixedSize(200, 52)
@@ -35,7 +37,7 @@ class TextOverlay(QWidget):
         self._background_opacity = max(0.0, min(1.0, opacity))
         self.update()
 
-    def _formatted_text(self):
+    def _formatted_text(self) -> str:
         if self._value is None:
             return "--"
         try:
@@ -47,15 +49,21 @@ class TextOverlay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
+        # Card background
         bg = QColor(self._background_color)
         bg.setAlpha(int(255 * self._background_opacity))
-        painter.setBrush(bg)
-        border_alpha = int(80 * self._background_opacity)
-        painter.setPen(QColor(255, 255, 255, border_alpha))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
-
-        painter.setPen(self._text_color)
-        painter.setFont(QFont("Avenir Next", self._font_size, QFont.Weight.DemiBold))
-        painter.drawText(
-            self.rect(), Qt.AlignmentFlag.AlignCenter, self._formatted_text()
+        border_alpha = max(0, int(50 * self._background_opacity))
+        painter.setBrush(QBrush(bg))
+        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
+        painter.drawRoundedRect(
+            self.rect().adjusted(1, 1, -1, -1),
+            T.RADIUS_MD, T.RADIUS_MD,
         )
+
+        # Value text
+        f = QFont(["Inter", "SF Pro Display", "Helvetica Neue", "Arial"])
+        f.setPointSize(self._font_size)
+        f.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(f)
+        painter.setPen(QPen(self._text_color))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._formatted_text())

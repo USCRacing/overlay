@@ -12,9 +12,12 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QDoubleSpinBox,
     QSpinBox,
+    QScrollArea,
+    QSizePolicy,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
+import utils.theme as T
 
 
 class SettingsPanel(QWidget):
@@ -24,69 +27,48 @@ class SettingsPanel(QWidget):
         super().__init__(parent)
         self._overlay = None
         self._setup_ui()
-        self.setFixedWidth(250)
+        self.setMinimumWidth(260)
 
-    def _setup_ui(self):
-        self.setStyleSheet("""
-            QWidget {
-                background-color: #2d2d2d;
-                color: #ffffff;
-            }
-            QSlider::groove:horizontal {
-                border: 1px solid #999999;
-                height: 8px;
-                background: #1a1a1a;
-                margin: 2px 0;
-                border-radius: 4px;
-            }
-            QSlider::handle:horizontal {
-                background: #4a9eff;
-                border: 1px solid #4a9eff;
-                width: 18px;
-                margin: -5px 0;
-                border-radius: 9px;
-            }
-            QComboBox {
-                background-color: #1a1a1a;
-                border: 1px solid #4a4a4a;
-                padding: 5px;
-                border-radius: 3px;
-            }
-            QComboBox::drop-down {
-                border: none;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #1a1a1a;
-                selection-background-color: #4a9eff;
-            }
-            QCheckBox {
-                spacing: 8px;
-            }
-            QCheckBox::indicator {
-                width: 18px;
-                height: 18px;
-                border-radius: 3px;
-                border: 1px solid #4a4a4a;
-                background-color: #1a1a1a;
-            }
-            QCheckBox::indicator:checked {
-                background-color: #4a9eff;
-                border: 1px solid #4a9eff;
-            }
-        """)
+    # ---------------------------------------------------------------- Helpers
+    @staticmethod
+    def _section_label(text: str) -> QLabel:
+        lbl = QLabel(text.upper())
+        lbl.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px; font-weight: 600;"
+            f" letter-spacing: 0.8px; padding: 0; margin: 0; background: transparent;"
+        )
+        return lbl
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(12)
-
-        title = QLabel("Overlay Settings")
-        title.setStyleSheet("font-size: 16px; font-weight: bold;")
-        layout.addWidget(title)
-
+    @staticmethod
+    def _divider() -> QFrame:
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
-        line.setStyleSheet("background-color: #4a4a4a;")
-        layout.addWidget(line)
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {T.BORDER_SUBTLE}; border: none;")
+        return line
+
+    def _setup_ui(self):
+        # Outer: scroll area so panel doesn't get squashed
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("background: transparent; border: none;")
+
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+        outer_layout.addWidget(scroll)
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+        scroll.setWidget(container)
+
+        # ---- General section ----------------------------------------
+        layout.addWidget(self._section_label("General"))
 
         self._enabled_checkbox = QCheckBox("Enabled")
         self._enabled_checkbox.setChecked(True)
@@ -101,8 +83,10 @@ class SettingsPanel(QWidget):
         layout.addLayout(self._y_slider[0])
         self._y_slider[1].valueChanged.connect(self._on_position_changed)
 
-        self._position_pixels_label = QLabel("Position: 0 px, 0 px")
-        self._position_pixels_label.setStyleSheet("color: #cccccc;")
+        self._position_pixels_label = QLabel("0 px, 0 px")
+        self._position_pixels_label.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px;"
+        )
         layout.addWidget(self._position_pixels_label)
 
         self._scale_slider = self._create_slider("Scale", 50, 200, 100)
@@ -113,45 +97,53 @@ class SettingsPanel(QWidget):
         layout.addLayout(self._opacity_slider[0])
         self._opacity_slider[1].valueChanged.connect(self._on_opacity_changed)
 
-        background_label = QLabel("Background")
-        background_label.setStyleSheet("margin-top: 8px; font-weight: bold;")
-        layout.addWidget(background_label)
+        layout.addWidget(self._divider())
 
-        self._bg_override_checkbox = QCheckBox("Override background for this overlay")
+        # ---- Background section -------------------------------------
+        layout.addWidget(self._section_label("Background"))
+
+        self._bg_override_checkbox = QCheckBox("Override for this overlay")
         self._bg_override_checkbox.stateChanged.connect(self._on_bg_override_changed)
         layout.addWidget(self._bg_override_checkbox)
 
-        bg_row = QHBoxLayout()
         self._bg_color_button = QPushButton("Pick Background Color")
+        self._bg_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bg_color_button.clicked.connect(self._on_bg_color_clicked)
-        bg_row.addWidget(self._bg_color_button)
-        layout.addLayout(bg_row)
+        layout.addWidget(self._bg_color_button)
 
-        self._bg_opacity_slider = self._create_slider("Background Opacity", 0, 100, 35)
+        self._bg_opacity_slider = self._create_slider("Opacity", 0, 100, 35)
         layout.addLayout(self._bg_opacity_slider[0])
         self._bg_opacity_slider[1].valueChanged.connect(self._on_bg_opacity_changed)
 
+        layout.addWidget(self._divider())
+
+        # ---- Channel section ----------------------------------------
+        layout.addWidget(self._section_label("Data Channel"))
+
         self._channel_label = QLabel("Channel")
-        self._channel_label.setStyleSheet("margin-top: 8px;")
+        self._channel_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         layout.addWidget(self._channel_label)
 
         self._channel_combo = QComboBox()
+        self._channel_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._channel_combo.addItem("None")
         self._channel_combo.currentTextChanged.connect(self._on_channel_changed)
         layout.addWidget(self._channel_combo)
 
         self._channel_x_label = QLabel("X Channel")
-        self._channel_x_label.setStyleSheet("margin-top: 4px;")
+        self._channel_x_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         layout.addWidget(self._channel_x_label)
         self._channel_x_combo = QComboBox()
+        self._channel_x_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._channel_x_combo.addItem("None")
         self._channel_x_combo.currentTextChanged.connect(self._on_channel_x_changed)
         layout.addWidget(self._channel_x_combo)
 
         self._channel_y_label = QLabel("Y Channel")
-        self._channel_y_label.setStyleSheet("margin-top: 4px;")
+        self._channel_y_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         layout.addWidget(self._channel_y_label)
         self._channel_y_combo = QComboBox()
+        self._channel_y_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._channel_y_combo.addItem("None")
         self._channel_y_combo.currentTextChanged.connect(self._on_channel_y_changed)
         layout.addWidget(self._channel_y_combo)
@@ -161,34 +153,39 @@ class SettingsPanel(QWidget):
         self._channel_y_label.hide()
         self._channel_y_combo.hide()
 
-        self._text_section = QFrame()
+        # ---- Text section -------------------------------------------
+        self._text_section = QWidget()
+        self._text_section.setStyleSheet("background: transparent;")
         text_layout = QVBoxLayout(self._text_section)
         text_layout.setContentsMargins(0, 0, 0, 0)
-        text_label = QLabel("Text Overlay")
-        text_label.setStyleSheet("font-weight: bold;")
-        text_layout.addWidget(text_label)
+        text_layout.setSpacing(8)
+        text_layout.addWidget(self._divider())
+        text_layout.addWidget(self._section_label("Text"))
         self._text_format_input = QLineEdit()
-        self._text_format_input.setPlaceholderText(
-            "Format, e.g. OIL TEMP: {value:.1f} C"
-        )
+        self._text_format_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_format_input.setPlaceholderText("e.g.  OIL TEMP: {value:.1f} °C")
         self._text_format_input.textChanged.connect(self._on_text_format_changed)
         text_layout.addWidget(self._text_format_input)
         self._text_size_slider = self._create_slider("Font Size", 8, 48, 18, "px")
         text_layout.addLayout(self._text_size_slider[0])
         self._text_size_slider[1].valueChanged.connect(self._on_text_size_changed)
         self._text_color_button = QPushButton("Pick Text Color")
+        self._text_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._text_color_button.clicked.connect(self._on_text_color_clicked)
         text_layout.addWidget(self._text_color_button)
         layout.addWidget(self._text_section)
         self._text_section.hide()
 
-        self._bar_section = QFrame()
+        # ---- Bar section --------------------------------------------
+        self._bar_section = QWidget()
+        self._bar_section.setStyleSheet("background: transparent;")
         bar_layout = QVBoxLayout(self._bar_section)
         bar_layout.setContentsMargins(0, 0, 0, 0)
-        bar_label = QLabel("Bar Overlay")
-        bar_label.setStyleSheet("font-weight: bold;")
-        bar_layout.addWidget(bar_label)
+        bar_layout.setSpacing(8)
+        bar_layout.addWidget(self._divider())
+        bar_layout.addWidget(self._section_label("Bar"))
         self._bar_orientation_combo = QComboBox()
+        self._bar_orientation_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_orientation_combo.addItems(["vertical", "horizontal"])
         self._bar_orientation_combo.currentTextChanged.connect(
             self._on_bar_orientation_changed
@@ -197,23 +194,27 @@ class SettingsPanel(QWidget):
         size_row = QHBoxLayout()
         self._bar_width_spin = QSpinBox()
         self._bar_width_spin.setRange(40, 800)
+        self._bar_width_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_width_spin.valueChanged.connect(self._on_bar_size_changed)
         self._bar_height_spin = QSpinBox()
         self._bar_height_spin.setRange(30, 600)
+        self._bar_height_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_height_spin.valueChanged.connect(self._on_bar_size_changed)
-        size_row.addWidget(QLabel("Width"))
+        size_row.addWidget(QLabel("W"))
         size_row.addWidget(self._bar_width_spin)
-        size_row.addWidget(QLabel("Height"))
+        size_row.addWidget(QLabel("H"))
         size_row.addWidget(self._bar_height_spin)
         bar_layout.addLayout(size_row)
         bar_range_row = QHBoxLayout()
         self._bar_min_spin = QDoubleSpinBox()
         self._bar_min_spin.setRange(-100000, 100000)
         self._bar_min_spin.setDecimals(2)
+        self._bar_min_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_min_spin.valueChanged.connect(self._on_bar_range_changed)
         self._bar_max_spin = QDoubleSpinBox()
         self._bar_max_spin.setRange(-100000, 100000)
         self._bar_max_spin.setDecimals(2)
+        self._bar_max_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_max_spin.valueChanged.connect(self._on_bar_range_changed)
         bar_range_row.addWidget(QLabel("Min"))
         bar_range_row.addWidget(self._bar_min_spin)
@@ -221,34 +222,33 @@ class SettingsPanel(QWidget):
         bar_range_row.addWidget(self._bar_max_spin)
         bar_layout.addLayout(bar_range_row)
         self._bar_label_input = QLineEdit()
-        self._bar_label_input.setPlaceholderText("Label")
+        self._bar_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._bar_label_input.setPlaceholderText("Label (optional)")
         self._bar_label_input.textChanged.connect(self._on_bar_label_changed)
         bar_layout.addWidget(self._bar_label_input)
         self._bar_value_format_input = QLineEdit()
-        self._bar_value_format_input.setPlaceholderText(
-            "Value format, e.g. {value:.0f}%"
-        )
-        self._bar_value_format_input.textChanged.connect(
-            self._on_bar_value_format_changed
-        )
+        self._bar_value_format_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._bar_value_format_input.setPlaceholderText("Value format, e.g. {value:.0f}%")
+        self._bar_value_format_input.textChanged.connect(self._on_bar_value_format_changed)
         bar_layout.addWidget(self._bar_value_format_input)
         self._bar_show_value_checkbox = QCheckBox("Show value")
-        self._bar_show_value_checkbox.stateChanged.connect(
-            self._on_bar_show_value_changed
-        )
+        self._bar_show_value_checkbox.stateChanged.connect(self._on_bar_show_value_changed)
         bar_layout.addWidget(self._bar_show_value_checkbox)
         self._bar_color_button = QPushButton("Pick Bar Color")
+        self._bar_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_color_button.clicked.connect(self._on_bar_color_clicked)
         bar_layout.addWidget(self._bar_color_button)
         layout.addWidget(self._bar_section)
         self._bar_section.hide()
 
-        self._gg_section = QFrame()
+        # ---- GG section ---------------------------------------------
+        self._gg_section = QWidget()
+        self._gg_section.setStyleSheet("background: transparent;")
         gg_layout = QVBoxLayout(self._gg_section)
         gg_layout.setContentsMargins(0, 0, 0, 0)
-        gg_label = QLabel("G-G Overlay")
-        gg_label.setStyleSheet("font-weight: bold;")
-        gg_layout.addWidget(gg_label)
+        gg_layout.setSpacing(8)
+        gg_layout.addWidget(self._divider())
+        gg_layout.addWidget(self._section_label("G-G Diagram"))
         self._gg_max_slider = self._create_slider("Max G", 5, 50, 20)
         gg_layout.addLayout(self._gg_max_slider[0])
         self._gg_max_slider[2].setText("Max G: 2.0")
@@ -257,10 +257,12 @@ class SettingsPanel(QWidget):
         self._gg_axis_checkbox.stateChanged.connect(self._on_gg_axis_visibility_changed)
         gg_layout.addWidget(self._gg_axis_checkbox)
         self._gg_x_title_input = QLineEdit()
+        self._gg_x_title_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._gg_x_title_input.setPlaceholderText("X axis title")
         self._gg_x_title_input.textChanged.connect(self._on_gg_titles_changed)
         gg_layout.addWidget(self._gg_x_title_input)
         self._gg_y_title_input = QLineEdit()
+        self._gg_y_title_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._gg_y_title_input.setPlaceholderText("Y axis title")
         self._gg_y_title_input.textChanged.connect(self._on_gg_titles_changed)
         gg_layout.addWidget(self._gg_y_title_input)
@@ -269,19 +271,12 @@ class SettingsPanel(QWidget):
 
         layout.addStretch()
 
-        self._toggle_button = QPushButton("<< Hide")
-        self._toggle_button.setStyleSheet("""
-            QPushButton {
-                background-color: #4a9eff;
-                border: none;
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #3a8eef;
-            }
-        """)
+        self._toggle_button = QPushButton("← Hide")
+        self._toggle_button.setStyleSheet(
+            f"QPushButton {{ background-color: {T.BG_HOVER}; border: none; padding: 8px;"
+            f" border-radius: {T.RADIUS_SM}px; color: {T.TEXT_SECONDARY}; }}"
+            f"QPushButton:hover {{ color: {T.TEXT_PRIMARY}; }}"
+        )
         self._toggle_button.clicked.connect(self._on_toggle)
         layout.addWidget(self._toggle_button)
 
@@ -289,12 +284,31 @@ class SettingsPanel(QWidget):
 
     def _create_slider(self, label_text, min_val, max_val, default_val, suffix="%"):
         container = QVBoxLayout()
+        container.setSpacing(3)
+
+        header_row = QHBoxLayout()
+        lbl_name = QLabel(label_text)
+        lbl_name.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
+        lbl_val = QLabel(f"{default_val}{suffix}")
+        lbl_val.setStyleSheet(
+            f"color: {T.TEXT_PRIMARY}; font-size: 11px; font-weight: 600;"
+        )
+        header_row.addWidget(lbl_name)
+        header_row.addStretch()
+        header_row.addWidget(lbl_val)
+        container.addLayout(header_row)
+
+        # Combined label that tracks value (referenced externally as tuple[2])
         label = QLabel(f"{label_text}: {default_val}{suffix}")
-        container.addWidget(label)
+        label.hide()  # hidden — kept for backward-compat references only
 
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(min_val, max_val)
         slider.setValue(default_val)
+        slider.setFixedHeight(18)
+        slider.valueChanged.connect(
+            lambda v: lbl_val.setText(f"{v}{suffix}")
+        )
         slider.valueChanged.connect(
             lambda v: label.setText(f"{label_text}: {v}{suffix}")
         )
@@ -459,18 +473,11 @@ class SettingsPanel(QWidget):
         self._collapsed = not self._collapsed
         if self._collapsed:
             self.setFixedWidth(40)
-            self._toggle_button.setText(">>")
-            for i in range(self.layout().count() - 1):
-                item = self.layout().itemAt(i)
-                if item.widget() and item.widget() != self._toggle_button:
-                    item.widget().hide()
+            self._toggle_button.setText("→")
         else:
-            self.setFixedWidth(250)
-            self._toggle_button.setText("<< Hide")
-            for i in range(self.layout().count() - 1):
-                item = self.layout().itemAt(i)
-                if item.widget() and item.widget() != self._toggle_button:
-                    item.widget().show()
+            self.setMinimumWidth(260)
+            self.setMaximumWidth(16777215)
+            self._toggle_button.setText("← Hide")
 
     def set_toggle_visible(self, visible):
         self._toggle_button.setVisible(visible)

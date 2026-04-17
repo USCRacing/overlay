@@ -3,6 +3,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 import pyqtgraph as pg
 import numpy as np
+import utils.theme as T
 
 
 class GPSTrack(QWidget):
@@ -40,11 +41,23 @@ class GPSTrack(QWidget):
         self._plot.hideAxis("left")
         self._plot.hideAxis("bottom")
 
-        self._track_line = pg.PlotDataItem(pen=pg.mkPen("#ffffff", width=2))
+        # Style axes consistently with the design system
+        for axis_name in ("left", "bottom", "right", "top"):
+            ax = self._plot.getAxis(axis_name)
+            ax.setPen(pg.mkPen(color=T.BORDER_SUBTLE, width=1))
+            ax.setTextPen(pg.mkPen(color=T.PLOT_AXIS_TEXT))
+
+        # Track outline — thin white line
+        self._track_line = pg.PlotDataItem(
+            pen=pg.mkPen(QColor(255, 255, 255, 120), width=1.5)
+        )
         self._plot.addItem(self._track_line)
 
+        # Current position — accent dot
         self._current_pos = pg.ScatterPlotItem(
-            size=12, pen=None, brush=pg.mkBrush("#e74c3c")
+            size=10,
+            pen=pg.mkPen(color=T.ACCENT, width=1),
+            brush=pg.mkBrush(T.ACCENT),
         )
         self._plot.addItem(self._current_pos)
 

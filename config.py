@@ -5,9 +5,9 @@ from pathlib import Path
 class Config:
     WINDOW_MIN_WIDTH = 1400
     WINDOW_MIN_HEIGHT = 900
-    DARK_BG_COLOR = "#1a1a1a"
-    GRID_COLOR = "#333333"
-    TEXT_COLOR = "#ffffff"
+    DARK_BG_COLOR = "#111214"
+    GRID_COLOR = "#252830"
+    TEXT_COLOR = "#f0f2f5"
     ACCENT_COLOR = "#ff6b35"
     GPS_WINDOW_SECONDS = 10
     VIDEO_SYNC_TOLERANCE = 0.1
