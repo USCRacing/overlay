@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QSpinBox,
     QScrollArea,
-    QSizePolicy,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
@@ -26,6 +25,7 @@ class SettingsPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._overlay = None
+        self._updating_ui = False
         self._setup_ui()
         self.setMinimumWidth(260)
 
@@ -46,6 +46,17 @@ class SettingsPanel(QWidget):
         line.setFixedHeight(1)
         line.setStyleSheet(f"background: {T.BORDER_SUBTLE}; border: none;")
         return line
+
+    @staticmethod
+    def _set_layout_visible(layout, visible):
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            widget = item.widget()
+            child_layout = item.layout()
+            if widget is not None:
+                widget.setVisible(visible)
+            if child_layout is not None:
+                SettingsPanel._set_layout_visible(child_layout, visible)
 
     def _setup_ui(self):
         # Outer: scroll area so panel doesn't get squashed
@@ -89,7 +100,7 @@ class SettingsPanel(QWidget):
         )
         layout.addWidget(self._position_pixels_label)
 
-        self._scale_slider = self._create_slider("Scale", 50, 200, 100)
+        self._scale_slider = self._create_slider("Scale", 10, 200, 100)
         layout.addLayout(self._scale_slider[0])
         self._scale_slider[1].valueChanged.connect(self._on_scale_changed)
 
@@ -97,10 +108,12 @@ class SettingsPanel(QWidget):
         layout.addLayout(self._opacity_slider[0])
         self._opacity_slider[1].valueChanged.connect(self._on_opacity_changed)
 
-        layout.addWidget(self._divider())
+        self._background_divider = self._divider()
+        layout.addWidget(self._background_divider)
 
         # ---- Background section -------------------------------------
-        layout.addWidget(self._section_label("Background"))
+        self._background_label = self._section_label("Background")
+        layout.addWidget(self._background_label)
 
         self._bg_override_checkbox = QCheckBox("Override for this overlay")
         self._bg_override_checkbox.stateChanged.connect(self._on_bg_override_changed)
@@ -114,6 +127,12 @@ class SettingsPanel(QWidget):
         self._bg_opacity_slider = self._create_slider("Opacity", 0, 100, 35)
         layout.addLayout(self._bg_opacity_slider[0])
         self._bg_opacity_slider[1].valueChanged.connect(self._on_bg_opacity_changed)
+        self._background_widgets = [
+            self._background_divider,
+            self._background_label,
+            self._bg_override_checkbox,
+            self._bg_color_button,
+        ]
 
         layout.addWidget(self._divider())
 
@@ -269,6 +288,132 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._gg_section)
         self._gg_section.hide()
 
+        # ---- Ferrari gauge section ---------------------------------
+        self._ferrari_section = QWidget()
+        self._ferrari_section.setStyleSheet("background: transparent;")
+        ferrari_layout = QVBoxLayout(self._ferrari_section)
+        ferrari_layout.setContentsMargins(0, 0, 0, 0)
+        ferrari_layout.setSpacing(8)
+        ferrari_layout.addWidget(self._divider())
+        ferrari_layout.addWidget(self._section_label("Ferrari Gauge"))
+
+        self._ferrari_speed_unit_input = QLineEdit()
+        self._ferrari_speed_unit_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_speed_unit_input.setPlaceholderText("Speed unit")
+        self._ferrari_speed_unit_input.textChanged.connect(
+            self._on_ferrari_text_changed
+        )
+        ferrari_layout.addWidget(self._ferrari_speed_unit_input)
+
+        self._ferrari_rpm_label_input = QLineEdit()
+        self._ferrari_rpm_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_rpm_label_input.setPlaceholderText("RPM label")
+        self._ferrari_rpm_label_input.textChanged.connect(self._on_ferrari_text_changed)
+        ferrari_layout.addWidget(self._ferrari_rpm_label_input)
+
+        gauge_range_row = QHBoxLayout()
+        self._ferrari_min_rpm_spin = QSpinBox()
+        self._ferrari_min_rpm_spin.setRange(0, 30000)
+        self._ferrari_min_rpm_spin.setSingleStep(100)
+        self._ferrari_min_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_min_rpm_spin.valueChanged.connect(
+            self._on_ferrari_rpm_range_changed
+        )
+        self._ferrari_max_rpm_spin = QSpinBox()
+        self._ferrari_max_rpm_spin.setRange(100, 30000)
+        self._ferrari_max_rpm_spin.setSingleStep(100)
+        self._ferrari_max_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_max_rpm_spin.valueChanged.connect(
+            self._on_ferrari_rpm_range_changed
+        )
+        gauge_range_row.addWidget(QLabel("Gauge Min"))
+        gauge_range_row.addWidget(self._ferrari_min_rpm_spin)
+        gauge_range_row.addWidget(QLabel("Max"))
+        gauge_range_row.addWidget(self._ferrari_max_rpm_spin)
+        ferrari_layout.addLayout(gauge_range_row)
+
+        tick_row = QHBoxLayout()
+        self._ferrari_minor_tick_spin = QSpinBox()
+        self._ferrari_minor_tick_spin.setRange(1, 10000)
+        self._ferrari_minor_tick_spin.setSingleStep(50)
+        self._ferrari_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_minor_tick_spin.valueChanged.connect(
+            self._on_ferrari_tick_steps_changed
+        )
+        self._ferrari_major_tick_spin = QSpinBox()
+        self._ferrari_major_tick_spin.setRange(1, 30000)
+        self._ferrari_major_tick_spin.setSingleStep(100)
+        self._ferrari_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_major_tick_spin.valueChanged.connect(
+            self._on_ferrari_tick_steps_changed
+        )
+        tick_row.addWidget(QLabel("Minor"))
+        tick_row.addWidget(self._ferrari_minor_tick_spin)
+        tick_row.addWidget(QLabel("Major"))
+        tick_row.addWidget(self._ferrari_major_tick_spin)
+        ferrari_layout.addLayout(tick_row)
+
+        self._ferrari_label_divisor_spin = QSpinBox()
+        self._ferrari_label_divisor_spin.setRange(1, 100000)
+        self._ferrari_label_divisor_spin.setSingleStep(100)
+        self._ferrari_label_divisor_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_label_divisor_spin.setPrefix("Label Divisor ")
+        self._ferrari_label_divisor_spin.valueChanged.connect(
+            self._on_ferrari_label_divisor_changed
+        )
+        ferrari_layout.addWidget(self._ferrari_label_divisor_spin)
+
+        self._ferrari_shift_checkbox = QCheckBox("Show shift lights")
+        self._ferrari_shift_checkbox.stateChanged.connect(
+            self._on_ferrari_shift_enabled_changed
+        )
+        ferrari_layout.addWidget(self._ferrari_shift_checkbox)
+
+        shift_range_row = QHBoxLayout()
+        self._ferrari_shift_start_spin = QSpinBox()
+        self._ferrari_shift_start_spin.setRange(0, 30000)
+        self._ferrari_shift_start_spin.setSingleStep(100)
+        self._ferrari_shift_start_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_shift_start_spin.valueChanged.connect(
+            self._on_ferrari_shift_range_changed
+        )
+        self._ferrari_shift_end_spin = QSpinBox()
+        self._ferrari_shift_end_spin.setRange(0, 30000)
+        self._ferrari_shift_end_spin.setSingleStep(100)
+        self._ferrari_shift_end_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_shift_end_spin.valueChanged.connect(
+            self._on_ferrari_shift_range_changed
+        )
+        shift_range_row.addWidget(QLabel("Start"))
+        shift_range_row.addWidget(self._ferrari_shift_start_spin)
+        shift_range_row.addWidget(QLabel("End"))
+        shift_range_row.addWidget(self._ferrari_shift_end_spin)
+        ferrari_layout.addLayout(shift_range_row)
+
+        self._ferrari_shift_yellow_button = QPushButton("Pick Yellow Color")
+        self._ferrari_shift_yellow_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_shift_yellow_button.clicked.connect(
+            lambda: self._on_ferrari_shift_color_clicked("yellow")
+        )
+        ferrari_layout.addWidget(self._ferrari_shift_yellow_button)
+
+        self._ferrari_shift_orange_button = QPushButton("Pick Orange Color")
+        self._ferrari_shift_orange_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_shift_orange_button.clicked.connect(
+            lambda: self._on_ferrari_shift_color_clicked("orange")
+        )
+        ferrari_layout.addWidget(self._ferrari_shift_orange_button)
+
+        self._ferrari_shift_red_button = QPushButton("Pick Red Color")
+        self._ferrari_shift_red_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._ferrari_shift_red_button.clicked.connect(
+            lambda: self._on_ferrari_shift_color_clicked("red")
+        )
+        ferrari_layout.addWidget(self._ferrari_shift_red_button)
+
+        layout.addWidget(self._ferrari_section)
+        self._ferrari_section.hide()
+
         layout.addStretch()
 
         self._toggle_button = QPushButton("← Hide")
@@ -317,12 +462,12 @@ class SettingsPanel(QWidget):
         return container, slider, label
 
     def _on_enabled_changed(self, state):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_enabled(state == Qt.CheckState.Checked.value)
             self.overlay_updated.emit()
 
     def _on_position_changed(self):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_position(
                 self._x_slider[1].value() / 100.0, self._y_slider[1].value() / 100.0
             )
@@ -330,36 +475,36 @@ class SettingsPanel(QWidget):
             self.overlay_updated.emit()
 
     def _on_scale_changed(self, value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_scale(value / 100.0)
             self.overlay_updated.emit()
 
     def _on_opacity_changed(self, value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_opacity(value / 100.0)
             self.overlay_updated.emit()
 
     def _on_channel_changed(self, channel_name):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_channel(channel_name if channel_name != "None" else None)
             self.overlay_updated.emit()
 
     def _on_channel_x_changed(self, channel_name):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_channel_x(
                 channel_name if channel_name != "None" else None
             )
             self.overlay_updated.emit()
 
     def _on_channel_y_changed(self, channel_name):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_channel_y(
                 channel_name if channel_name != "None" else None
             )
             self.overlay_updated.emit()
 
     def _on_bg_override_changed(self, state):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_background_override(state == Qt.CheckState.Checked.value)
             self._bg_opacity_slider[1].setValue(
                 int(self._overlay.background_opacity * 100)
@@ -380,17 +525,17 @@ class SettingsPanel(QWidget):
             self.overlay_updated.emit()
 
     def _on_bg_opacity_changed(self, value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_background_opacity(value / 100.0)
             self.overlay_updated.emit()
 
     def _on_text_format_changed(self, text):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_text_format(text)
             self.overlay_updated.emit()
 
     def _on_text_size_changed(self, value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_text_size(value)
             self.overlay_updated.emit()
 
@@ -406,38 +551,38 @@ class SettingsPanel(QWidget):
             self.overlay_updated.emit()
 
     def _on_bar_orientation_changed(self, orientation):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_orientation(orientation)
             self._bar_width_spin.setValue(getattr(self._overlay, "bar_width", 90))
             self._bar_height_spin.setValue(getattr(self._overlay, "bar_height", 110))
             self.overlay_updated.emit()
 
     def _on_bar_range_changed(self, _value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_range(
                 self._bar_min_spin.value(), self._bar_max_spin.value()
             )
             self.overlay_updated.emit()
 
     def _on_bar_label_changed(self, text):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_label(text)
             self.overlay_updated.emit()
 
     def _on_bar_size_changed(self, _value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_size(
                 self._bar_width_spin.value(), self._bar_height_spin.value()
             )
             self.overlay_updated.emit()
 
     def _on_bar_value_format_changed(self, text):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_value_format(text)
             self.overlay_updated.emit()
 
     def _on_bar_show_value_changed(self, state):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_bar_show_value(state == Qt.CheckState.Checked.value)
             self.overlay_updated.emit()
 
@@ -451,22 +596,92 @@ class SettingsPanel(QWidget):
             self.overlay_updated.emit()
 
     def _on_gg_max_changed(self, value):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             max_g = value / 10.0
             self._overlay.set_gg_max(max_g)
             self._gg_max_slider[2].setText(f"Max G: {max_g:.1f}")
             self.overlay_updated.emit()
 
     def _on_gg_axis_visibility_changed(self, state):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_gg_axis_visibility(state == Qt.CheckState.Checked.value)
             self.overlay_updated.emit()
 
     def _on_gg_titles_changed(self):
-        if self._overlay:
+        if self._overlay and not self._updating_ui:
             self._overlay.set_gg_titles(
                 self._gg_x_title_input.text(), self._gg_y_title_input.text()
             )
+            self.overlay_updated.emit()
+
+    def _on_ferrari_text_changed(self):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_ferrari_speed_unit_text(
+                self._ferrari_speed_unit_input.text()
+            )
+            self._overlay.set_ferrari_rpm_label_text(
+                self._ferrari_rpm_label_input.text()
+            )
+            self.overlay_updated.emit()
+
+    def _on_ferrari_rpm_range_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            min_rpm = self._ferrari_min_rpm_spin.value()
+            max_rpm = self._ferrari_max_rpm_spin.value()
+            if max_rpm <= min_rpm:
+                max_rpm = min_rpm + 100
+                self._ferrari_max_rpm_spin.blockSignals(True)
+                self._ferrari_max_rpm_spin.setValue(max_rpm)
+                self._ferrari_max_rpm_spin.blockSignals(False)
+            self._overlay.set_ferrari_rpm_range(min_rpm, max_rpm)
+            self.overlay_updated.emit()
+
+    def _on_ferrari_tick_steps_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            minor = self._ferrari_minor_tick_spin.value()
+            major = self._ferrari_major_tick_spin.value()
+            if major < minor:
+                major = minor
+                self._ferrari_major_tick_spin.blockSignals(True)
+                self._ferrari_major_tick_spin.setValue(major)
+                self._ferrari_major_tick_spin.blockSignals(False)
+            self._overlay.set_ferrari_tick_steps(minor, major)
+            self.overlay_updated.emit()
+
+    def _on_ferrari_label_divisor_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_ferrari_label_divisor(value)
+            self.overlay_updated.emit()
+
+    def _on_ferrari_shift_enabled_changed(self, state):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_ferrari_shift_lights_enabled(
+                state == Qt.CheckState.Checked.value
+            )
+            self.overlay_updated.emit()
+
+    def _on_ferrari_shift_range_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            start = self._ferrari_shift_start_spin.value()
+            end = self._ferrari_shift_end_spin.value()
+            if end <= start:
+                end = start + 100
+                self._ferrari_shift_end_spin.blockSignals(True)
+                self._ferrari_shift_end_spin.setValue(end)
+                self._ferrari_shift_end_spin.blockSignals(False)
+            self._overlay.set_ferrari_shift_range(start, end)
+            self.overlay_updated.emit()
+
+    def _on_ferrari_shift_color_clicked(self, role):
+        if not self._overlay:
+            return
+        attr = f"ferrari_shift_{role}_color"
+        current = getattr(self._overlay, attr, QColor("#ffffff"))
+        color = QColorDialog.getColor(current, self, f"Select {role.title()} Color")
+        if color.isValid():
+            self._overlay.set_ferrari_shift_color(role, color)
+            button = getattr(self, f"_ferrari_shift_{role}_button")
+            self._update_color_button(button, color)
             self.overlay_updated.emit()
 
     def _on_toggle(self):
@@ -483,139 +698,223 @@ class SettingsPanel(QWidget):
         self._toggle_button.setVisible(visible)
 
     def set_overlay(self, overlay):
+        self._updating_ui = True
         self._overlay = overlay
-        if overlay:
-            self._enabled_checkbox.setChecked(getattr(overlay, "enabled", True))
-            pos = getattr(overlay, "position", (0, 0))
-            self._x_slider[1].setValue(int(pos[0] * 100))
-            self._y_slider[1].setValue(int(pos[1] * 100))
-            self._scale_slider[1].setValue(int(getattr(overlay, "scale", 1.0) * 100))
-            self._opacity_slider[1].setValue(
-                int(getattr(overlay, "opacity", 1.0) * 100)
-            )
-            self._update_position_pixels()
+        try:
+            if overlay:
+                self._enabled_checkbox.setChecked(getattr(overlay, "enabled", True))
+                pos = getattr(overlay, "position", (0, 0))
+                self._x_slider[1].setValue(int(pos[0] * 100))
+                self._y_slider[1].setValue(int(pos[1] * 100))
+                self._scale_slider[1].setValue(
+                    int(getattr(overlay, "scale", 1.0) * 100)
+                )
+                self._opacity_slider[1].setValue(
+                    int(getattr(overlay, "opacity", 1.0) * 100)
+                )
+                self._update_position_pixels()
 
-            self._bg_override_checkbox.setChecked(
-                getattr(overlay, "background_override", False)
-            )
-            bg_color = getattr(overlay, "background_color", QColor("#ffffff"))
-            self._update_color_button(self._bg_color_button, bg_color)
-            self._bg_opacity_slider[1].setValue(
-                int(getattr(overlay, "background_opacity", 0.35) * 100)
-            )
+                self._bg_override_checkbox.setChecked(
+                    getattr(overlay, "background_override", False)
+                )
+                bg_color = getattr(overlay, "background_color", QColor("#ffffff"))
+                self._update_color_button(self._bg_color_button, bg_color)
+                self._bg_opacity_slider[1].setValue(
+                    int(getattr(overlay, "background_opacity", 0.35) * 100)
+                )
 
-            overlay_type = getattr(overlay, "overlay_type", "")
-            self._text_section.setVisible(overlay_type == "text")
-            self._bar_section.setVisible(overlay_type == "bar")
-            self._gg_section.setVisible(overlay_type == "gg")
+                overlay_type = getattr(overlay, "overlay_type", "")
+                is_ferrari = overlay_type == "ferrari"
+                self._text_section.setVisible(overlay_type == "text")
+                self._bar_section.setVisible(overlay_type == "bar")
+                self._gg_section.setVisible(overlay_type == "gg")
+                self._ferrari_section.setVisible(is_ferrari)
+                for widget in self._background_widgets:
+                    widget.setVisible(not is_ferrari)
+                self._set_layout_visible(self._bg_opacity_slider[0], not is_ferrari)
 
-            if overlay_type == "gg":
-                self._channel_combo.hide()
-                self._channel_label.hide()
-                self._channel_x_label.show()
-                self._channel_x_combo.show()
-                self._channel_y_label.show()
-                self._channel_y_combo.show()
+                if overlay_type == "gg":
+                    self._channel_combo.hide()
+                    self._channel_label.hide()
+                    self._channel_x_label.show()
+                    self._channel_x_combo.show()
+                    self._channel_y_label.show()
+                    self._channel_y_combo.show()
+                    self._channel_x_label.setText("X Channel")
+                    self._channel_y_label.setText("Y Channel")
+                else:
+                    self._channel_combo.show()
+                    self._channel_label.show()
+                    self._channel_x_label.hide()
+                    self._channel_x_combo.hide()
+                    self._channel_y_label.hide()
+                    self._channel_y_combo.hide()
+
+                channel = getattr(overlay, "channel", None)
+                idx = self._channel_combo.findText(channel if channel else "None")
+                if idx >= 0:
+                    self._channel_combo.setCurrentIndex(idx)
+
+                channel_x = getattr(overlay, "channel_x", None)
+                idx_x = self._channel_x_combo.findText(
+                    channel_x if channel_x else "None"
+                )
+                if idx_x >= 0:
+                    self._channel_x_combo.setCurrentIndex(idx_x)
+
+                channel_y = getattr(overlay, "channel_y", None)
+                idx_y = self._channel_y_combo.findText(
+                    channel_y if channel_y else "None"
+                )
+                if idx_y >= 0:
+                    self._channel_y_combo.setCurrentIndex(idx_y)
+
+                if overlay_type == "text":
+                    self._text_format_input.setText(
+                        getattr(overlay, "text_format", "{value}")
+                    )
+                    self._text_size_slider[1].setValue(
+                        getattr(overlay, "text_size", 18)
+                    )
+                    self._update_color_button(
+                        self._text_color_button,
+                        getattr(overlay, "text_color", QColor("#ffffff")),
+                    )
+
+                if overlay_type == "bar":
+                    self._bar_orientation_combo.setCurrentText(
+                        getattr(overlay, "bar_orientation", "vertical")
+                    )
+                    self._bar_width_spin.setValue(getattr(overlay, "bar_width", 90))
+                    self._bar_height_spin.setValue(getattr(overlay, "bar_height", 110))
+                    self._bar_min_spin.setValue(getattr(overlay, "bar_min", 0.0))
+                    self._bar_max_spin.setValue(getattr(overlay, "bar_max", 100.0))
+                    self._bar_label_input.setText(getattr(overlay, "bar_label", ""))
+                    self._bar_value_format_input.setText(
+                        getattr(overlay, "bar_value_format", "{value:.0f}%")
+                    )
+                    self._bar_show_value_checkbox.setChecked(
+                        getattr(overlay, "bar_show_value", True)
+                    )
+                    self._update_color_button(
+                        self._bar_color_button,
+                        getattr(overlay, "bar_color", QColor("#2ecc71")),
+                    )
+
+                if overlay_type == "gg":
+                    gg_max = getattr(overlay, "gg_max", 2.0)
+                    self._gg_max_slider[1].setValue(int(gg_max * 10))
+                    self._gg_max_slider[2].setText(f"Max G: {gg_max:.1f}")
+                    self._gg_axis_checkbox.setChecked(
+                        getattr(overlay, "gg_show_axes", True)
+                    )
+                    self._gg_x_title_input.setText(getattr(overlay, "gg_x_title", ""))
+                    self._gg_y_title_input.setText(getattr(overlay, "gg_y_title", ""))
+
+                if overlay_type == "ferrari":
+                    self._ferrari_speed_unit_input.setText(
+                        getattr(overlay, "ferrari_speed_unit_text", "km/h")
+                    )
+                    self._ferrari_rpm_label_input.setText(
+                        getattr(overlay, "ferrari_rpm_label_text", "RPM \u00d7 100")
+                    )
+                    self._ferrari_min_rpm_spin.setValue(
+                        getattr(overlay, "ferrari_min_rpm", 0)
+                    )
+                    self._ferrari_max_rpm_spin.setValue(
+                        getattr(overlay, "ferrari_max_rpm", 12000)
+                    )
+                    self._ferrari_minor_tick_spin.setValue(
+                        getattr(overlay, "ferrari_minor_tick_rpm", 250)
+                    )
+                    self._ferrari_major_tick_spin.setValue(
+                        getattr(overlay, "ferrari_major_tick_rpm", 1000)
+                    )
+                    self._ferrari_label_divisor_spin.setValue(
+                        getattr(overlay, "ferrari_label_divisor", 1000)
+                    )
+                    self._ferrari_shift_checkbox.setChecked(
+                        getattr(overlay, "ferrari_shift_lights_enabled", True)
+                    )
+                    self._ferrari_shift_start_spin.setValue(
+                        getattr(overlay, "ferrari_shift_start_rpm", 7000)
+                    )
+                    self._ferrari_shift_end_spin.setValue(
+                        getattr(overlay, "ferrari_shift_end_rpm", 10000)
+                    )
+                    self._update_color_button(
+                        self._ferrari_shift_yellow_button,
+                        getattr(
+                            overlay,
+                            "ferrari_shift_yellow_color",
+                            QColor("#F2D86B"),
+                        ),
+                    )
+                    self._update_color_button(
+                        self._ferrari_shift_orange_button,
+                        getattr(
+                            overlay,
+                            "ferrari_shift_orange_color",
+                            QColor("#FF9A3C"),
+                        ),
+                    )
+                    self._update_color_button(
+                        self._ferrari_shift_red_button,
+                        getattr(
+                            overlay,
+                            "ferrari_shift_red_color",
+                            QColor("#E83030"),
+                        ),
+                    )
             else:
+                self._text_section.hide()
+                self._bar_section.hide()
+                self._gg_section.hide()
+                self._ferrari_section.hide()
+                for widget in self._background_widgets:
+                    widget.show()
+                self._set_layout_visible(self._bg_opacity_slider[0], True)
                 self._channel_combo.show()
                 self._channel_label.show()
                 self._channel_x_label.hide()
                 self._channel_x_combo.hide()
                 self._channel_y_label.hide()
                 self._channel_y_combo.hide()
+        finally:
+            self._updating_ui = False
 
-            channel = getattr(overlay, "channel", None)
-            idx = self._channel_combo.findText(channel if channel else "None")
+    def set_channels(self, channels):
+        was_updating = self._updating_ui
+        self._updating_ui = True
+        current = self._channel_combo.currentText()
+        try:
+            self._channel_combo.clear()
+            self._channel_combo.addItem("None")
+            for channel in channels:
+                self._channel_combo.addItem(channel)
+            idx = self._channel_combo.findText(current)
             if idx >= 0:
                 self._channel_combo.setCurrentIndex(idx)
 
-            channel_x = getattr(overlay, "channel_x", None)
-            idx_x = self._channel_x_combo.findText(channel_x if channel_x else "None")
+            current_x = self._channel_x_combo.currentText()
+            self._channel_x_combo.clear()
+            self._channel_x_combo.addItem("None")
+            for channel in channels:
+                self._channel_x_combo.addItem(channel)
+            idx_x = self._channel_x_combo.findText(current_x)
             if idx_x >= 0:
                 self._channel_x_combo.setCurrentIndex(idx_x)
 
-            channel_y = getattr(overlay, "channel_y", None)
-            idx_y = self._channel_y_combo.findText(channel_y if channel_y else "None")
+            current_y = self._channel_y_combo.currentText()
+            self._channel_y_combo.clear()
+            self._channel_y_combo.addItem("None")
+            for channel in channels:
+                self._channel_y_combo.addItem(channel)
+            idx_y = self._channel_y_combo.findText(current_y)
             if idx_y >= 0:
                 self._channel_y_combo.setCurrentIndex(idx_y)
-
-            if overlay_type == "text":
-                self._text_format_input.setText(
-                    getattr(overlay, "text_format", "{value}")
-                )
-                self._text_size_slider[1].setValue(getattr(overlay, "text_size", 18))
-                self._update_color_button(
-                    self._text_color_button,
-                    getattr(overlay, "text_color", QColor("#ffffff")),
-                )
-
-            if overlay_type == "bar":
-                self._bar_orientation_combo.setCurrentText(
-                    getattr(overlay, "bar_orientation", "vertical")
-                )
-                self._bar_width_spin.setValue(getattr(overlay, "bar_width", 90))
-                self._bar_height_spin.setValue(getattr(overlay, "bar_height", 110))
-                self._bar_min_spin.setValue(getattr(overlay, "bar_min", 0.0))
-                self._bar_max_spin.setValue(getattr(overlay, "bar_max", 100.0))
-                self._bar_label_input.setText(getattr(overlay, "bar_label", ""))
-                self._bar_value_format_input.setText(
-                    getattr(overlay, "bar_value_format", "{value:.0f}%")
-                )
-                self._bar_show_value_checkbox.setChecked(
-                    getattr(overlay, "bar_show_value", True)
-                )
-                self._update_color_button(
-                    self._bar_color_button,
-                    getattr(overlay, "bar_color", QColor("#2ecc71")),
-                )
-
-            if overlay_type == "gg":
-                gg_max = getattr(overlay, "gg_max", 2.0)
-                self._gg_max_slider[1].setValue(int(gg_max * 10))
-                self._gg_max_slider[2].setText(f"Max G: {gg_max:.1f}")
-                self._gg_axis_checkbox.setChecked(
-                    getattr(overlay, "gg_show_axes", True)
-                )
-                self._gg_x_title_input.setText(getattr(overlay, "gg_x_title", ""))
-                self._gg_y_title_input.setText(getattr(overlay, "gg_y_title", ""))
-        else:
-            self._text_section.hide()
-            self._bar_section.hide()
-            self._gg_section.hide()
-            self._channel_combo.show()
-            self._channel_label.show()
-            self._channel_x_label.hide()
-            self._channel_x_combo.hide()
-            self._channel_y_label.hide()
-            self._channel_y_combo.hide()
-
-    def set_channels(self, channels):
-        current = self._channel_combo.currentText()
-        self._channel_combo.clear()
-        self._channel_combo.addItem("None")
-        for channel in channels:
-            self._channel_combo.addItem(channel)
-        idx = self._channel_combo.findText(current)
-        if idx >= 0:
-            self._channel_combo.setCurrentIndex(idx)
-
-        current_x = self._channel_x_combo.currentText()
-        self._channel_x_combo.clear()
-        self._channel_x_combo.addItem("None")
-        for channel in channels:
-            self._channel_x_combo.addItem(channel)
-        idx_x = self._channel_x_combo.findText(current_x)
-        if idx_x >= 0:
-            self._channel_x_combo.setCurrentIndex(idx_x)
-
-        current_y = self._channel_y_combo.currentText()
-        self._channel_y_combo.clear()
-        self._channel_y_combo.addItem("None")
-        for channel in channels:
-            self._channel_y_combo.addItem(channel)
-        idx_y = self._channel_y_combo.findText(current_y)
-        if idx_y >= 0:
-            self._channel_y_combo.setCurrentIndex(idx_y)
+        finally:
+            self._updating_ui = was_updating
 
     def _update_position_pixels(self):
         if not self._overlay:

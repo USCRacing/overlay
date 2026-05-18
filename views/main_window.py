@@ -10,7 +10,6 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QToolBar,
     QSplitter,
-    QGroupBox,
     QScrollArea,
     QFrame,
     QLineEdit,
@@ -25,6 +24,7 @@ import utils.theme as T
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
 from widgets.rpm_gauge import RpmGauge
+from widgets.ferrari_gauge import FerrariGauge
 from widgets.gg_diagram import GGDiagram
 from widgets.bar_overlay import BarOverlay
 from widgets.text_overlay import TextOverlay
@@ -36,19 +36,19 @@ from controllers.export_renderer import render_export, ExportError
 
 
 CHANNEL_COLORS = {
-    "RPM":      (255, 107,  53),   # orange  — accent
-    "Speed":    ( 62, 207, 142),   # green
-    "Throttle": ( 62, 207, 142),   # green
-    "Brake":    (231,  76,  76),   # red
-    "Steering": (180, 142, 255),   # purple
-    "LatG":     ( 41, 182, 212),   # cyan
-    "LonG":     (245, 166,  35),   # amber
-    "Gear":     (139, 144, 158),   # muted gray
+    "RPM": (255, 107, 53),  # orange  — accent
+    "Speed": (62, 207, 142),  # green
+    "Throttle": (62, 207, 142),  # green
+    "Brake": (231, 76, 76),  # red
+    "Steering": (180, 142, 255),  # purple
+    "LatG": (41, 182, 212),  # cyan
+    "LonG": (245, 166, 35),  # amber
+    "Gear": (139, 144, 158),  # muted gray
 }
 
 CHANNEL_PATTERNS = {
     "RPM": ["engine.speed", "engine speed", "rpm"],
-    "Speed": ["speed", "vehicle speed"],
+    "Speed": ["GPS.Speed", "vehicle speed"],
     "Throttle": ["throttle position", "throttle", "throt", "accel"],
     "Brake": ["brake state", "brake", "brk"],
     "Steering": ["steering", "steer", "steer angle"],
@@ -99,17 +99,27 @@ class OverlayAdapter:
         if proxy is None:
             return (0.0, 0.0)
         bounds = self._video_player.get_video_scene_rect()
-        size = (
-            self._overlay.widget.size()
-            if self._overlay.widget.size().isValid()
-            else self._overlay.widget.sizeHint()
-        )
-        available_w = max(1.0, bounds.width() - size.width())
-        available_h = max(1.0, bounds.height() - size.height())
+        width, height = self._overlay_visual_size(proxy)
+        available_w = max(1.0, bounds.width() - width)
+        available_h = max(1.0, bounds.height() - height)
         pos = proxy.pos()
         x = (pos.x() - bounds.left()) / available_w
         y = (pos.y() - bounds.top()) / available_h
         return (max(0.0, min(1.0, x)), max(0.0, min(1.0, y)))
+
+    def _overlay_visual_size(self, proxy):
+        rect = proxy.boundingRect()
+        width = rect.width()
+        height = rect.height()
+        if width <= 0 or height <= 0:
+            size = (
+                self._overlay.widget.size()
+                if self._overlay.widget.size().isValid()
+                else self._overlay.widget.sizeHint()
+            )
+            width = size.width()
+            height = size.height()
+        return width * proxy.scale(), height * proxy.scale()
 
     @property
     def position_pixels(self):
@@ -221,6 +231,58 @@ class OverlayAdapter:
             return self._overlay.background_opacity
         return self._get_global_bg()[1]
 
+    @property
+    def ferrari_speed_unit_text(self):
+        return self._overlay.ferrari_speed_unit_text
+
+    @property
+    def ferrari_rpm_label_text(self):
+        return self._overlay.ferrari_rpm_label_text
+
+    @property
+    def ferrari_min_rpm(self):
+        return self._overlay.ferrari_min_rpm
+
+    @property
+    def ferrari_max_rpm(self):
+        return self._overlay.ferrari_max_rpm
+
+    @property
+    def ferrari_minor_tick_rpm(self):
+        return self._overlay.ferrari_minor_tick_rpm
+
+    @property
+    def ferrari_major_tick_rpm(self):
+        return self._overlay.ferrari_major_tick_rpm
+
+    @property
+    def ferrari_label_divisor(self):
+        return self._overlay.ferrari_label_divisor
+
+    @property
+    def ferrari_shift_lights_enabled(self):
+        return self._overlay.ferrari_shift_lights_enabled
+
+    @property
+    def ferrari_shift_start_rpm(self):
+        return self._overlay.ferrari_shift_start_rpm
+
+    @property
+    def ferrari_shift_end_rpm(self):
+        return self._overlay.ferrari_shift_end_rpm
+
+    @property
+    def ferrari_shift_yellow_color(self):
+        return self._overlay.ferrari_shift_yellow_color
+
+    @property
+    def ferrari_shift_orange_color(self):
+        return self._overlay.ferrari_shift_orange_color
+
+    @property
+    def ferrari_shift_red_color(self):
+        return self._overlay.ferrari_shift_red_color
+
     def set_enabled(self, enabled):
         self._overlay.enabled = enabled
         self._overlay.widget.setVisible(enabled)
@@ -231,13 +293,9 @@ class OverlayAdapter:
         if proxy is None:
             return
         bounds = self._video_player.get_video_scene_rect()
-        size = (
-            self._overlay.widget.size()
-            if self._overlay.widget.size().isValid()
-            else self._overlay.widget.sizeHint()
-        )
-        available_w = max(0.0, bounds.width() - size.width())
-        available_h = max(0.0, bounds.height() - size.height())
+        width, height = self._overlay_visual_size(proxy)
+        available_w = max(0.0, bounds.width() - width)
+        available_h = max(0.0, bounds.height() - height)
         x = max(0.0, min(1.0, x))
         y = max(0.0, min(1.0, y))
         pos = QPointF(bounds.left() + available_w * x, bounds.top() + available_h * y)
@@ -340,6 +398,88 @@ class OverlayAdapter:
         self._overlay.gg_y_title = y_title
         if hasattr(self._overlay.widget, "set_axis_titles"):
             self._overlay.widget.set_axis_titles(x_title, y_title)
+
+    def set_ferrari_speed_unit_text(self, text):
+        self._overlay.ferrari_speed_unit_text = text if text else "km/h"
+        if hasattr(self._overlay.widget, "set_speed_unit_text"):
+            self._overlay.widget.set_speed_unit_text(
+                self._overlay.ferrari_speed_unit_text
+            )
+
+    def set_ferrari_rpm_label_text(self, text):
+        self._overlay.ferrari_rpm_label_text = text if text else "RPM \u00d7 100"
+        if hasattr(self._overlay.widget, "set_rpm_label_text"):
+            self._overlay.widget.set_rpm_label_text(
+                self._overlay.ferrari_rpm_label_text
+            )
+
+    def set_ferrari_rpm_range(self, min_rpm, max_rpm):
+        self._overlay.ferrari_min_rpm = int(min_rpm)
+        self._overlay.ferrari_max_rpm = max(
+            self._overlay.ferrari_min_rpm + 100, int(max_rpm)
+        )
+        self._overlay.ferrari_shift_start_rpm = min(
+            self._overlay.ferrari_shift_start_rpm,
+            self._overlay.ferrari_max_rpm - 1,
+        )
+        self._overlay.ferrari_shift_end_rpm = min(
+            max(
+                self._overlay.ferrari_shift_end_rpm,
+                self._overlay.ferrari_shift_start_rpm + 1,
+            ),
+            self._overlay.ferrari_max_rpm,
+        )
+        if hasattr(self._overlay.widget, "set_rpm_range"):
+            self._overlay.widget.set_rpm_range(
+                self._overlay.ferrari_min_rpm, self._overlay.ferrari_max_rpm
+            )
+
+    def set_ferrari_tick_steps(self, minor_rpm, major_rpm):
+        self._overlay.ferrari_minor_tick_rpm = max(1, int(minor_rpm))
+        self._overlay.ferrari_major_tick_rpm = max(
+            self._overlay.ferrari_minor_tick_rpm, int(major_rpm)
+        )
+        if hasattr(self._overlay.widget, "set_tick_steps"):
+            self._overlay.widget.set_tick_steps(
+                self._overlay.ferrari_minor_tick_rpm,
+                self._overlay.ferrari_major_tick_rpm,
+            )
+
+    def set_ferrari_label_divisor(self, divisor):
+        self._overlay.ferrari_label_divisor = max(1, int(divisor))
+        if hasattr(self._overlay.widget, "set_label_divisor"):
+            self._overlay.widget.set_label_divisor(self._overlay.ferrari_label_divisor)
+
+    def set_ferrari_shift_lights_enabled(self, enabled):
+        self._overlay.ferrari_shift_lights_enabled = enabled
+        if hasattr(self._overlay.widget, "set_shift_lights_enabled"):
+            self._overlay.widget.set_shift_lights_enabled(enabled)
+
+    def set_ferrari_shift_range(self, start_rpm, end_rpm):
+        self._overlay.ferrari_shift_start_rpm = min(
+            max(0, int(start_rpm)), self._overlay.ferrari_max_rpm - 1
+        )
+        self._overlay.ferrari_shift_end_rpm = min(
+            max(int(end_rpm), self._overlay.ferrari_shift_start_rpm + 1),
+            self._overlay.ferrari_max_rpm,
+        )
+        if hasattr(self._overlay.widget, "set_shift_range"):
+            self._overlay.widget.set_shift_range(
+                self._overlay.ferrari_shift_start_rpm,
+                self._overlay.ferrari_shift_end_rpm,
+            )
+
+    def set_ferrari_shift_color(self, role, color):
+        attr = f"ferrari_shift_{role}_color"
+        if not hasattr(self._overlay, attr):
+            return
+        setattr(self._overlay, attr, color)
+        if hasattr(self._overlay.widget, "set_shift_colors"):
+            self._overlay.widget.set_shift_colors(
+                yellow=self._overlay.ferrari_shift_yellow_color,
+                orange=self._overlay.ferrari_shift_orange_color,
+                red=self._overlay.ferrari_shift_red_color,
+            )
 
     def set_background_override(self, enabled):
         self._overlay.background_override = enabled
@@ -573,8 +713,7 @@ class MainWindow(QMainWindow):
         right_widget.setMinimumWidth(T.PANEL_WIDTH)
         right_widget.setMaximumWidth(420)
         right_widget.setStyleSheet(
-            f"background-color: {T.BG_PANEL};"
-            f" border-left: 1px solid {T.BORDER_SUBTLE};"
+            f"background-color: {T.BG_PANEL}; border-left: 1px solid {T.BORDER_SUBTLE};"
         )
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
@@ -603,6 +742,7 @@ class MainWindow(QMainWindow):
         ov_header.addStretch()
         self._overlay_type_combo = QComboBox()
         self._overlay_type_combo.addItem("RPM Gauge", "rpm")
+        self._overlay_type_combo.addItem("Ferrari Gauge", "ferrari")
         self._overlay_type_combo.addItem("G-G Diagram", "gg")
         self._overlay_type_combo.addItem("GPS Track", "gps")
         self._overlay_type_combo.addItem("Bar", "bar")
@@ -618,7 +758,9 @@ class MainWindow(QMainWindow):
         self._overlay_checkboxes = {}
         self._overlay_edit_buttons = {}
         self._overlay_list_container = QWidget()
-        self._overlay_list_container.setStyleSheet("background: transparent; border: none;")
+        self._overlay_list_container.setStyleSheet(
+            "background: transparent; border: none;"
+        )
         self._overlay_list_layout = QVBoxLayout(self._overlay_list_container)
         self._overlay_list_layout.setContentsMargins(0, 0, 0, 0)
         self._overlay_list_layout.setSpacing(4)
@@ -764,6 +906,13 @@ class MainWindow(QMainWindow):
             default_channel_key="RPM",
         )
         self._add_overlay_instance(
+            "ferrari",
+            title="Ferrari Gauge",
+            key="ferrari",
+            default_anchor="bottom_left",
+            default_channel_key="RPM",
+        )
+        self._add_overlay_instance(
             "bar",
             title="Throttle",
             key="bar_throttle",
@@ -818,6 +967,8 @@ class MainWindow(QMainWindow):
 
         if overlay_type == "rpm":
             widget = RpmGauge()
+        elif overlay_type == "ferrari":
+            widget = FerrariGauge()
         elif overlay_type == "gg":
             widget = GGDiagram()
         elif overlay_type == "gps":
@@ -863,6 +1014,24 @@ class MainWindow(QMainWindow):
             widget.set_max_g(overlay.gg_max)
             widget.set_axis_visibility(overlay.gg_show_axes)
             widget.set_axis_titles(overlay.gg_x_title, overlay.gg_y_title)
+
+        if overlay_type == "ferrari":
+            widget.set_speed_unit_text(overlay.ferrari_speed_unit_text)
+            widget.set_rpm_label_text(overlay.ferrari_rpm_label_text)
+            widget.set_rpm_range(overlay.ferrari_min_rpm, overlay.ferrari_max_rpm)
+            widget.set_tick_steps(
+                overlay.ferrari_minor_tick_rpm, overlay.ferrari_major_tick_rpm
+            )
+            widget.set_label_divisor(overlay.ferrari_label_divisor)
+            widget.set_shift_lights_enabled(overlay.ferrari_shift_lights_enabled)
+            widget.set_shift_range(
+                overlay.ferrari_shift_start_rpm, overlay.ferrari_shift_end_rpm
+            )
+            widget.set_shift_colors(
+                yellow=overlay.ferrari_shift_yellow_color,
+                orange=overlay.ferrari_shift_orange_color,
+                red=overlay.ferrari_shift_red_color,
+            )
 
         overlay.apply_background(
             self._global_overlay_bg_color, self._global_overlay_bg_opacity
@@ -1010,6 +1179,13 @@ class MainWindow(QMainWindow):
                 default_anchor="bottom_right",
                 default_channel_key="RPM",
             )
+        elif overlay_type == "ferrari":
+            self._add_overlay_instance(
+                "ferrari",
+                title="Ferrari Gauge",
+                default_anchor="bottom_left",
+                default_channel_key="RPM",
+            )
 
         self._refresh_overlay_list()
 
@@ -1057,6 +1233,25 @@ class MainWindow(QMainWindow):
                                 overlay.widget.set_rpm(rpm_val)
                         else:
                             overlay.widget.set_rpm(rpm_val)
+
+            elif overlay.type == "ferrari":
+                channel = overlay.channel
+                if channel is None and overlay.default_channel_key:
+                    channel = self._channel_map.get(overlay.default_channel_key)
+                value = values.get(channel) if channel else None
+                if value is not None:
+                    if for_export:
+                        if hasattr(overlay.widget, "_animation"):
+                            overlay.widget._animation.stop()
+                        overlay.widget._rpm = float(value)
+                        overlay.widget._needle_angle = overlay.widget._angle_for_rpm(
+                            float(value)
+                        )
+                        overlay.widget.set_speed(value)
+                        overlay.widget.update()
+                    else:
+                        overlay.widget.set_rpm(value)
+                        overlay.widget.set_speed(value)
 
             elif overlay.type == "gg":
                 x_channel = overlay.channel
@@ -1263,7 +1458,14 @@ class MainWindow(QMainWindow):
             ],
             "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
             "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
-            "Speed": ["speed", "vehicle speed"],
+            # Avoid bare "speed" — it matches engine.speed before GPS speed.
+            "Speed": [
+                "gps.speed",
+                "gps speed",
+                "speed gps",
+                "gps_speed",
+                "vehicle speed",
+            ],
             "Steering": ["steering", "steer", "steer angle"],
         }
 
@@ -1565,6 +1767,7 @@ class MainWindow(QMainWindow):
 
     def _update_status(self):
         import os
+
         parts = []
         if self._ld_path:
             parts.append(f"LD: {os.path.basename(self._ld_path)}")

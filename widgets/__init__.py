@@ -3,5 +3,13 @@ from .gg_diagram import GGDiagram
 from .gps_track import GPSTrack
 from .bar_overlay import BarOverlay
 from .text_overlay import TextOverlay
+from .ferrari_gauge import FerrariGauge
 
-__all__ = ["RpmGauge", "GGDiagram", "GPSTrack", "BarOverlay", "TextOverlay"]
+__all__ = [
+    "RpmGauge",
+    "GGDiagram",
+    "GPSTrack",
+    "BarOverlay",
+    "TextOverlay",
+    "FerrariGauge",
+]

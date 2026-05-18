@@ -224,6 +224,17 @@ class VideoPlayer(QWidget):
 
         default_positions = {}
 
+        def overlay_visual_size(widget, proxy):
+            rect = proxy.boundingRect()
+            width = rect.width()
+            height = rect.height()
+            if width <= 0 or height <= 0:
+                widget.adjustSize()
+                size = widget.size() if widget.size().isValid() else widget.sizeHint()
+                width = size.width()
+                height = size.height()
+            return width * proxy.scale(), height * proxy.scale()
+
         def clamp_to_bounds(pos, width, height):
             min_x = video_top_left.x()
             min_y = video_top_left.y()
@@ -244,11 +255,8 @@ class VideoPlayer(QWidget):
                 return QPointF(video_top_left.x(), video_top_left.y())
             visited.add(key)
 
-            widget, _proxy = self._overlays[key]
-            widget.adjustSize()
-            size = widget.size() if widget.size().isValid() else widget.sizeHint()
-            width = size.width()
-            height = size.height()
+            widget, proxy = self._overlays[key]
+            width, height = overlay_visual_size(widget, proxy)
 
             defaults = self._overlay_defaults.get(key, DEFAULT_OVERLAY_STYLE)
             padding_x, padding_y = defaults.get("padding", (20, 20))
@@ -257,14 +265,8 @@ class VideoPlayer(QWidget):
 
             if rel_key and rel_key in self._overlays:
                 rel_pos = compute_default_position(rel_key, visited)
-                rel_widget, _ = self._overlays[rel_key]
-                rel_size = (
-                    rel_widget.size()
-                    if rel_widget.size().isValid()
-                    else rel_widget.sizeHint()
-                )
-                rel_width = rel_size.width()
-                rel_height = rel_size.height()
+                rel_widget, rel_proxy = self._overlays[rel_key]
+                rel_width, rel_height = overlay_visual_size(rel_widget, rel_proxy)
                 if rel_align == "left":
                     pos = QPointF(
                         rel_pos.x() - width - padding_x,
@@ -308,10 +310,7 @@ class VideoPlayer(QWidget):
 
             if key in self._overlay_user_positions:
                 stored_pos = self._overlay_user_positions[key]
-                widget.adjustSize()
-                size = widget.size() if widget.size().isValid() else widget.sizeHint()
-                width = size.width()
-                height = size.height()
+                width, height = overlay_visual_size(widget, proxy)
                 clamped_pos = clamp_to_bounds(stored_pos, width, height)
                 proxy.setPos(clamped_pos)
                 continue
