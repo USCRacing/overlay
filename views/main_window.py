@@ -1,3 +1,6 @@
+import ast
+import math
+
 from PyQt6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -73,6 +76,86 @@ CHANNEL_PATTERNS = {
     "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
     "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
 }
+
+_SAFE_GG_FUNCTIONS = {
+    "abs": abs,
+    "min": min,
+    "max": max,
+    "round": round,
+    "sin": math.sin,
+    "cos": math.cos,
+    "tan": math.tan,
+    "asin": math.asin,
+    "acos": math.acos,
+    "atan": math.atan,
+    "atan2": math.atan2,
+    "sqrt": math.sqrt,
+    "pow": pow,
+    "log": math.log,
+    "log10": math.log10,
+    "exp": math.exp,
+    "floor": math.floor,
+    "ceil": math.ceil,
+    "radians": math.radians,
+    "degrees": math.degrees,
+}
+_SAFE_GG_CONSTANTS = {
+    "pi": math.pi,
+    "e": math.e,
+}
+_SAFE_GG_AST_NODES = (
+    ast.Expression,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.Call,
+    ast.Name,
+    ast.Load,
+    ast.Constant,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.USub,
+    ast.UAdd,
+)
+
+
+def _apply_gg_transform(value, expression):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(value):
+        return 0.0
+
+    expression = (expression or "x").strip() or "x"
+    try:
+        tree = ast.parse(expression, mode="eval")
+        for node in ast.walk(tree):
+            if not isinstance(node, _SAFE_GG_AST_NODES):
+                raise ValueError
+            if isinstance(node, ast.Name):
+                allowed_names = {"x", *_SAFE_GG_FUNCTIONS, *_SAFE_GG_CONSTANTS}
+                if node.id not in allowed_names:
+                    raise ValueError
+            if isinstance(node, ast.Call):
+                if not isinstance(node.func, ast.Name):
+                    raise ValueError
+                if node.func.id not in _SAFE_GG_FUNCTIONS:
+                    raise ValueError
+        result = eval(
+            compile(tree, "<gg-transform>", "eval"),
+            {"__builtins__": {}},
+            {"x": value, **_SAFE_GG_FUNCTIONS, **_SAFE_GG_CONSTANTS},
+        )
+        result = float(result)
+    except Exception:
+        return value
+
+    return result if math.isfinite(result) else value
 
 
 class OverlayAdapter:
@@ -214,6 +297,26 @@ class OverlayAdapter:
     @property
     def gg_y_title(self):
         return self._overlay.gg_y_title
+
+    @property
+    def gg_tail_seconds(self):
+        return self._overlay.gg_tail_seconds
+
+    @property
+    def gg_major_tick(self):
+        return self._overlay.gg_major_tick
+
+    @property
+    def gg_minor_tick(self):
+        return self._overlay.gg_minor_tick
+
+    @property
+    def gg_x_transform(self):
+        return self._overlay.gg_x_transform
+
+    @property
+    def gg_y_transform(self):
+        return self._overlay.gg_y_transform
 
     @property
     def gps_window_before(self):
@@ -405,8 +508,17 @@ class OverlayAdapter:
 
     def set_gg_max(self, max_g):
         self._overlay.gg_max = max_g
+        if self._overlay.gg_major_tick > max_g:
+            self._overlay.gg_major_tick = max_g
+        if self._overlay.gg_minor_tick > max_g:
+            self._overlay.gg_minor_tick = max_g
         if hasattr(self._overlay.widget, "set_max_g"):
             self._overlay.widget.set_max_g(max_g)
+        if hasattr(self._overlay.widget, "set_radial_ticks"):
+            self._overlay.widget.set_radial_ticks(
+                self._overlay.gg_major_tick,
+                self._overlay.gg_minor_tick,
+            )
 
     def set_gg_axis_visibility(self, show_axes):
         self._overlay.gg_show_axes = show_axes
@@ -418,6 +530,25 @@ class OverlayAdapter:
         self._overlay.gg_y_title = y_title
         if hasattr(self._overlay.widget, "set_axis_titles"):
             self._overlay.widget.set_axis_titles(x_title, y_title)
+
+    def set_gg_tail_seconds(self, seconds):
+        self._overlay.gg_tail_seconds = max(0.0, float(seconds))
+        if hasattr(self._overlay.widget, "set_tail_seconds"):
+            self._overlay.widget.set_tail_seconds(self._overlay.gg_tail_seconds)
+
+    def set_gg_radial_ticks(self, major_tick, minor_tick):
+        max_g = max(0.5, float(self._overlay.gg_max))
+        self._overlay.gg_major_tick = max(0.1, min(max_g, float(major_tick)))
+        self._overlay.gg_minor_tick = max(0.1, min(max_g, float(minor_tick)))
+        if hasattr(self._overlay.widget, "set_radial_ticks"):
+            self._overlay.widget.set_radial_ticks(
+                self._overlay.gg_major_tick,
+                self._overlay.gg_minor_tick,
+            )
+
+    def set_gg_transforms(self, x_transform, y_transform):
+        self._overlay.gg_x_transform = x_transform.strip() if x_transform else "x"
+        self._overlay.gg_y_transform = y_transform.strip() if y_transform else "x"
 
     def set_gps_window(self, before_seconds, after_seconds):
         self._overlay.gps_window_before = float(before_seconds)
@@ -1058,9 +1189,14 @@ class MainWindow(QMainWindow):
             widget.set_font_size(overlay.text_size)
 
         if overlay_type == "gg":
+            overlay.background_override = True
+            overlay.background_color = QColor(T.BG_PANEL)
+            overlay.background_opacity = 0.9
             widget.set_max_g(overlay.gg_max)
             widget.set_axis_visibility(overlay.gg_show_axes)
             widget.set_axis_titles(overlay.gg_x_title, overlay.gg_y_title)
+            widget.set_tail_seconds(overlay.gg_tail_seconds)
+            widget.set_radial_ticks(overlay.gg_major_tick, overlay.gg_minor_tick)
 
         if overlay_type == "gps":
             overlay.background_override = True
@@ -1324,7 +1460,9 @@ class MainWindow(QMainWindow):
                     y_channel = self._channel_map.get(overlay.default_channel_y_key)
                 lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
                 lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
-                overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0)
+                lon_g = _apply_gg_transform(lon_g, overlay.gg_x_transform)
+                lat_g = _apply_gg_transform(lat_g, overlay.gg_y_transform)
+                overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
 
             elif overlay.type == "bar":
                 channel = overlay.channel

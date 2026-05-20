@@ -268,10 +268,60 @@ class SettingsPanel(QWidget):
         gg_layout.setSpacing(8)
         gg_layout.addWidget(self._divider())
         gg_layout.addWidget(self._section_label("G-G Diagram"))
-        self._gg_max_slider = self._create_slider("Max G", 5, 50, 20)
+        self._gg_max_slider = self._create_slider(
+            "G Scale", 5, 50, 20, value_formatter=lambda v: f"{v / 10.0:.1f} g"
+        )
         gg_layout.addLayout(self._gg_max_slider[0])
-        self._gg_max_slider[2].setText("Max G: 2.0")
+        self._gg_max_slider[2].setText("G Scale: 2.0")
         self._gg_max_slider[1].valueChanged.connect(self._on_gg_max_changed)
+        gg_tail_row = QHBoxLayout()
+        gg_tail_label = QLabel("Tail Duration")
+        gg_tail_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
+        self._gg_tail_spin = QDoubleSpinBox()
+        self._gg_tail_spin.setRange(0.0, 15.0)
+        self._gg_tail_spin.setDecimals(1)
+        self._gg_tail_spin.setSingleStep(0.5)
+        self._gg_tail_spin.setSuffix(" s")
+        self._gg_tail_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gg_tail_spin.valueChanged.connect(self._on_gg_tail_changed)
+        gg_tail_row.addWidget(gg_tail_label)
+        gg_tail_row.addStretch()
+        gg_tail_row.addWidget(self._gg_tail_spin)
+        gg_layout.addLayout(gg_tail_row)
+
+        gg_tick_row = QHBoxLayout()
+        self._gg_major_tick_spin = QDoubleSpinBox()
+        self._gg_major_tick_spin.setRange(0.1, 5.0)
+        self._gg_major_tick_spin.setDecimals(1)
+        self._gg_major_tick_spin.setSingleStep(0.1)
+        self._gg_major_tick_spin.setSuffix(" g")
+        self._gg_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gg_major_tick_spin.valueChanged.connect(self._on_gg_ticks_changed)
+        self._gg_minor_tick_spin = QDoubleSpinBox()
+        self._gg_minor_tick_spin.setRange(0.1, 5.0)
+        self._gg_minor_tick_spin.setDecimals(1)
+        self._gg_minor_tick_spin.setSingleStep(0.1)
+        self._gg_minor_tick_spin.setSuffix(" g")
+        self._gg_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gg_minor_tick_spin.valueChanged.connect(self._on_gg_ticks_changed)
+        gg_tick_row.addWidget(QLabel("Major"))
+        gg_tick_row.addWidget(self._gg_major_tick_spin)
+        gg_tick_row.addWidget(QLabel("Minor"))
+        gg_tick_row.addWidget(self._gg_minor_tick_spin)
+        gg_layout.addLayout(gg_tick_row)
+
+        self._gg_x_transform_input = QLineEdit()
+        self._gg_x_transform_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gg_x_transform_input.setPlaceholderText("X math, e.g. x - 0.12")
+        self._gg_x_transform_input.textChanged.connect(self._on_gg_transforms_changed)
+        gg_layout.addWidget(self._gg_x_transform_input)
+
+        self._gg_y_transform_input = QLineEdit()
+        self._gg_y_transform_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gg_y_transform_input.setPlaceholderText("Y math, e.g. x + 0.08")
+        self._gg_y_transform_input.textChanged.connect(self._on_gg_transforms_changed)
+        gg_layout.addWidget(self._gg_y_transform_input)
+
         self._gg_axis_checkbox = QCheckBox("Show axis labels")
         self._gg_axis_checkbox.stateChanged.connect(self._on_gg_axis_visibility_changed)
         gg_layout.addWidget(self._gg_axis_checkbox)
@@ -478,14 +528,17 @@ class SettingsPanel(QWidget):
 
         self._collapsed = False
 
-    def _create_slider(self, label_text, min_val, max_val, default_val, suffix="%"):
+    def _create_slider(
+        self, label_text, min_val, max_val, default_val, suffix="%", value_formatter=None
+    ):
         container = QVBoxLayout()
         container.setSpacing(3)
+        format_value = value_formatter or (lambda v: f"{v}{suffix}")
 
         header_row = QHBoxLayout()
         lbl_name = QLabel(label_text)
         lbl_name.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
-        lbl_val = QLabel(f"{default_val}{suffix}")
+        lbl_val = QLabel(format_value(default_val))
         lbl_val.setStyleSheet(
             f"color: {T.TEXT_PRIMARY}; font-size: 11px; font-weight: 600;"
         )
@@ -495,7 +548,7 @@ class SettingsPanel(QWidget):
         container.addLayout(header_row)
 
         # Combined label that tracks value (referenced externally as tuple[2])
-        label = QLabel(f"{label_text}: {default_val}{suffix}")
+        label = QLabel(f"{label_text}: {format_value(default_val)}")
         label.hide()  # hidden — kept for backward-compat references only
 
         slider = QSlider(Qt.Orientation.Horizontal)
@@ -503,10 +556,10 @@ class SettingsPanel(QWidget):
         slider.setValue(default_val)
         slider.setFixedHeight(18)
         slider.valueChanged.connect(
-            lambda v: lbl_val.setText(f"{v}{suffix}")
+            lambda v: lbl_val.setText(format_value(v))
         )
         slider.valueChanged.connect(
-            lambda v: label.setText(f"{label_text}: {v}{suffix}")
+            lambda v: label.setText(f"{label_text}: {format_value(v)}")
         )
         container.addWidget(slider)
 
@@ -650,7 +703,29 @@ class SettingsPanel(QWidget):
         if self._overlay and not self._updating_ui:
             max_g = value / 10.0
             self._overlay.set_gg_max(max_g)
-            self._gg_max_slider[2].setText(f"Max G: {max_g:.1f}")
+            self._gg_max_slider[2].setText(f"G Scale: {max_g:.1f}")
+            self._sync_gg_tick_limits(max_g)
+            self.overlay_updated.emit()
+
+    def _on_gg_tail_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gg_tail_seconds(value)
+            self.overlay_updated.emit()
+
+    def _on_gg_ticks_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gg_radial_ticks(
+                self._gg_major_tick_spin.value(),
+                self._gg_minor_tick_spin.value(),
+            )
+            self.overlay_updated.emit()
+
+    def _on_gg_transforms_changed(self):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gg_transforms(
+                self._gg_x_transform_input.text(),
+                self._gg_y_transform_input.text(),
+            )
             self.overlay_updated.emit()
 
     def _on_gg_axis_visibility_changed(self, state):
@@ -881,7 +956,23 @@ class SettingsPanel(QWidget):
                 if overlay_type == "gg":
                     gg_max = getattr(overlay, "gg_max", 2.0)
                     self._gg_max_slider[1].setValue(int(gg_max * 10))
-                    self._gg_max_slider[2].setText(f"Max G: {gg_max:.1f}")
+                    self._gg_max_slider[2].setText(f"G Scale: {gg_max:.1f}")
+                    self._sync_gg_tick_limits(gg_max)
+                    self._gg_major_tick_spin.setValue(
+                        getattr(overlay, "gg_major_tick", 1.0)
+                    )
+                    self._gg_minor_tick_spin.setValue(
+                        getattr(overlay, "gg_minor_tick", 0.5)
+                    )
+                    self._gg_tail_spin.setValue(
+                        getattr(overlay, "gg_tail_seconds", 3.0)
+                    )
+                    self._gg_x_transform_input.setText(
+                        getattr(overlay, "gg_x_transform", "x")
+                    )
+                    self._gg_y_transform_input.setText(
+                        getattr(overlay, "gg_y_transform", "x")
+                    )
                     self._gg_axis_checkbox.setChecked(
                         getattr(overlay, "gg_show_axes", True)
                     )
@@ -1023,6 +1114,14 @@ class SettingsPanel(QWidget):
 
     def refresh_position(self):
         self._update_position_pixels()
+
+    def _sync_gg_tick_limits(self, max_g):
+        major = min(max_g, self._gg_major_tick_spin.value())
+        minor = min(max_g, self._gg_minor_tick_spin.value())
+        self._gg_major_tick_spin.setMaximum(max_g)
+        self._gg_minor_tick_spin.setMaximum(max_g)
+        self._gg_major_tick_spin.setValue(max(0.1, major))
+        self._gg_minor_tick_spin.setValue(max(0.1, minor))
 
     def _update_color_button(self, button, color):
         text_color = "#000000" if color.lightness() > 180 else "#ffffff"

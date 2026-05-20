@@ -31,6 +31,11 @@ class OverlayInstance:
         self.gg_show_axes = True
         self.gg_x_title = "Long G"
         self.gg_y_title = "Lat G"
+        self.gg_tail_seconds = 3.0
+        self.gg_major_tick = 1.0
+        self.gg_minor_tick = 0.5
+        self.gg_x_transform = "x"
+        self.gg_y_transform = "x"
 
         self.gps_window_before = 10.0
         self.gps_window_after = 10.0
