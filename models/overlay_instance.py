@@ -27,6 +27,12 @@ class OverlayInstance:
         self.bar_height = 110
         self.bar_size_overridden = False
 
+        self.input_hud_throttle_channel = None
+        self.input_hud_brake_channel = None
+        self.input_hud_steering_channel = None
+        self.input_hud_history_seconds = 4.0
+        self.input_hud_steering_degrees_range = 450.0
+
         self.gg_max = 2.0
         self.gg_show_axes = True
         self.gg_x_title = "Long G"

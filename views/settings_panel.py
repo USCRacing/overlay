@@ -260,6 +260,37 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._bar_section)
         self._bar_section.hide()
 
+        # ---- Input HUD section --------------------------------------
+        self._input_hud_section = QWidget()
+        self._input_hud_section.setStyleSheet("background: transparent;")
+        input_hud_layout = QVBoxLayout(self._input_hud_section)
+        input_hud_layout.setContentsMargins(0, 0, 0, 0)
+        input_hud_layout.setSpacing(8)
+        input_hud_layout.addWidget(self._divider())
+        input_hud_layout.addWidget(self._section_label("Input HUD"))
+
+        steering_range_row = QHBoxLayout()
+        steering_range_label = QLabel("Steering Range")
+        steering_range_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
+        )
+        self._input_hud_steering_range_spin = QDoubleSpinBox()
+        self._input_hud_steering_range_spin.setRange(1.0, 1800.0)
+        self._input_hud_steering_range_spin.setDecimals(0)
+        self._input_hud_steering_range_spin.setSingleStep(10.0)
+        self._input_hud_steering_range_spin.setSuffix(" deg")
+        self._input_hud_steering_range_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._input_hud_steering_range_spin.valueChanged.connect(
+            self._on_input_hud_steering_range_changed
+        )
+        steering_range_row.addWidget(steering_range_label)
+        steering_range_row.addStretch()
+        steering_range_row.addWidget(self._input_hud_steering_range_spin)
+        input_hud_layout.addLayout(steering_range_row)
+
+        layout.addWidget(self._input_hud_section)
+        self._input_hud_section.hide()
+
         # ---- GG section ---------------------------------------------
         self._gg_section = QWidget()
         self._gg_section.setStyleSheet("background: transparent;")
@@ -590,21 +621,29 @@ class SettingsPanel(QWidget):
 
     def _on_channel_changed(self, channel_name):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_channel(channel_name if channel_name != "None" else None)
+            channel = channel_name if channel_name != "None" else None
+            if getattr(self._overlay, "overlay_type", "") == "input_hud":
+                self._overlay.set_input_hud_throttle_channel(channel)
+            else:
+                self._overlay.set_channel(channel)
             self.overlay_updated.emit()
 
     def _on_channel_x_changed(self, channel_name):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_channel_x(
-                channel_name if channel_name != "None" else None
-            )
+            channel = channel_name if channel_name != "None" else None
+            if getattr(self._overlay, "overlay_type", "") == "input_hud":
+                self._overlay.set_input_hud_brake_channel(channel)
+            else:
+                self._overlay.set_channel_x(channel)
             self.overlay_updated.emit()
 
     def _on_channel_y_changed(self, channel_name):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_channel_y(
-                channel_name if channel_name != "None" else None
-            )
+            channel = channel_name if channel_name != "None" else None
+            if getattr(self._overlay, "overlay_type", "") == "input_hud":
+                self._overlay.set_input_hud_steering_channel(channel)
+            else:
+                self._overlay.set_channel_y(channel)
             self.overlay_updated.emit()
 
     def _on_bg_override_changed(self, state):
@@ -697,6 +736,11 @@ class SettingsPanel(QWidget):
         if color.isValid():
             self._overlay.set_bar_color(color)
             self._update_color_button(self._bar_color_button, color)
+            self.overlay_updated.emit()
+
+    def _on_input_hud_steering_range_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_input_hud_steering_degrees_range(value)
             self.overlay_updated.emit()
 
     def _on_gg_max_changed(self, value):
@@ -873,8 +917,10 @@ class SettingsPanel(QWidget):
 
                 overlay_type = getattr(overlay, "overlay_type", "")
                 is_ferrari = overlay_type == "ferrari"
+                is_input_hud = overlay_type == "input_hud"
                 self._text_section.setVisible(overlay_type == "text")
                 self._bar_section.setVisible(overlay_type == "bar")
+                self._input_hud_section.setVisible(is_input_hud)
                 self._gg_section.setVisible(overlay_type == "gg")
                 self._gps_section.setVisible(overlay_type == "gps")
                 self._ferrari_section.setVisible(is_ferrari)
@@ -891,6 +937,16 @@ class SettingsPanel(QWidget):
                     self._channel_y_combo.show()
                     self._channel_x_label.setText("X Channel")
                     self._channel_y_label.setText("Y Channel")
+                elif is_input_hud:
+                    self._channel_combo.show()
+                    self._channel_label.show()
+                    self._channel_x_label.show()
+                    self._channel_x_combo.show()
+                    self._channel_y_label.show()
+                    self._channel_y_combo.show()
+                    self._channel_label.setText("Throttle Channel")
+                    self._channel_x_label.setText("Brake Channel")
+                    self._channel_y_label.setText("Steering Channel")
                 else:
                     self._channel_combo.show()
                     self._channel_label.show()
@@ -902,19 +958,25 @@ class SettingsPanel(QWidget):
                         "Speed Channel" if overlay_type == "gps" else "Channel"
                     )
 
-                channel = getattr(overlay, "channel", None)
+                if is_input_hud:
+                    channel = getattr(overlay, "input_hud_throttle_channel", None)
+                    channel_x = getattr(overlay, "input_hud_brake_channel", None)
+                    channel_y = getattr(overlay, "input_hud_steering_channel", None)
+                else:
+                    channel = getattr(overlay, "channel", None)
+                    channel_x = getattr(overlay, "channel_x", None)
+                    channel_y = getattr(overlay, "channel_y", None)
+
                 idx = self._channel_combo.findText(channel if channel else "None")
                 if idx >= 0:
                     self._channel_combo.setCurrentIndex(idx)
 
-                channel_x = getattr(overlay, "channel_x", None)
                 idx_x = self._channel_x_combo.findText(
                     channel_x if channel_x else "None"
                 )
                 if idx_x >= 0:
                     self._channel_x_combo.setCurrentIndex(idx_x)
 
-                channel_y = getattr(overlay, "channel_y", None)
                 idx_y = self._channel_y_combo.findText(
                     channel_y if channel_y else "None"
                 )
@@ -951,6 +1013,11 @@ class SettingsPanel(QWidget):
                     self._update_color_button(
                         self._bar_color_button,
                         getattr(overlay, "bar_color", QColor("#2ecc71")),
+                    )
+
+                if is_input_hud:
+                    self._input_hud_steering_range_spin.setValue(
+                        getattr(overlay, "input_hud_steering_degrees_range", 450.0)
                     )
 
                 if overlay_type == "gg":
@@ -1054,6 +1121,7 @@ class SettingsPanel(QWidget):
             else:
                 self._text_section.hide()
                 self._bar_section.hide()
+                self._input_hud_section.hide()
                 self._gg_section.hide()
                 self._gps_section.hide()
                 self._ferrari_section.hide()

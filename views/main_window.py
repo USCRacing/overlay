@@ -30,6 +30,7 @@ from widgets.rpm_gauge import RpmGauge
 from widgets.ferrari_gauge import FerrariGauge
 from widgets.gg_diagram import GGDiagram
 from widgets.bar_overlay import BarOverlay
+from widgets.input_hud import InputHud
 from widgets.text_overlay import TextOverlay
 from widgets.gps_track import GPSTrack
 from widgets.multi_channel_plot import MultiChannelPlot
@@ -160,13 +161,20 @@ def _apply_gg_transform(value, expression):
 
 class OverlayAdapter:
     def __init__(
-        self, overlay, video_player, get_global_bg, set_global_bg, apply_global_bg
+        self,
+        overlay,
+        video_player,
+        get_global_bg,
+        set_global_bg,
+        apply_global_bg,
+        channel_map=None,
     ):
         self._overlay = overlay
         self._video_player = video_player
         self._get_global_bg = get_global_bg
         self._set_global_bg = set_global_bg
         self._apply_global_bg = apply_global_bg
+        self._channel_map = channel_map or {}
 
     @property
     def overlay_type(self):
@@ -233,6 +241,27 @@ class OverlayAdapter:
     @property
     def channel_y(self):
         return self._overlay.channel_y
+
+    @property
+    def input_hud_throttle_channel(self):
+        return self._resolve_channel(self._overlay.input_hud_throttle_channel)
+
+    @property
+    def input_hud_brake_channel(self):
+        return self._resolve_channel(self._overlay.input_hud_brake_channel)
+
+    @property
+    def input_hud_steering_channel(self):
+        return self._resolve_channel(self._overlay.input_hud_steering_channel)
+
+    @property
+    def input_hud_steering_degrees_range(self):
+        return self._overlay.input_hud_steering_degrees_range
+
+    def _resolve_channel(self, channel_or_key):
+        if channel_or_key in self._channel_map:
+            return self._channel_map[channel_or_key]
+        return channel_or_key
 
     @property
     def text_format(self):
@@ -444,6 +473,22 @@ class OverlayAdapter:
 
     def set_channel_y(self, channel_name):
         self._overlay.channel_y = channel_name
+
+    def set_input_hud_throttle_channel(self, channel_name):
+        self._overlay.input_hud_throttle_channel = channel_name
+
+    def set_input_hud_brake_channel(self, channel_name):
+        self._overlay.input_hud_brake_channel = channel_name
+
+    def set_input_hud_steering_channel(self, channel_name):
+        self._overlay.input_hud_steering_channel = channel_name
+
+    def set_input_hud_steering_degrees_range(self, degrees):
+        self._overlay.input_hud_steering_degrees_range = max(1.0, float(degrees))
+        if hasattr(self._overlay.widget, "set_steering_degrees_range"):
+            self._overlay.widget.set_steering_degrees_range(
+                self._overlay.input_hud_steering_degrees_range
+            )
 
     def set_text_format(self, fmt):
         self._overlay.text_format = fmt if fmt else "{value}"
@@ -922,6 +967,7 @@ class MainWindow(QMainWindow):
         self._overlay_type_combo.addItem("Ferrari Gauge", "ferrari")
         self._overlay_type_combo.addItem("G-G Diagram", "gg")
         self._overlay_type_combo.addItem("GPS Track", "gps")
+        self._overlay_type_combo.addItem("Input HUD", "input_hud")
         self._overlay_type_combo.addItem("Bar", "bar")
         self._overlay_type_combo.addItem("Text", "text")
         self._overlay_type_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
@@ -1110,6 +1156,16 @@ class MainWindow(QMainWindow):
             bar_color=QColor("#e74c3c"),
         )
         self._add_overlay_instance(
+            "input_hud",
+            title="Input HUD",
+            key="input_hud",
+            default_anchor="bottom_right",
+            default_relative_to="bar_brake",
+            default_relative_align="left",
+            default_channel_key="Throttle",
+            default_channel_y_key="Brake",
+        )
+        self._add_overlay_instance(
             "gg",
             title="G-G Diagram",
             key="gg",
@@ -1153,6 +1209,8 @@ class MainWindow(QMainWindow):
             widget = GPSTrack()
         elif overlay_type == "bar":
             widget = BarOverlay()
+        elif overlay_type == "input_hud":
+            widget = InputHud()
         elif overlay_type == "text":
             widget = TextOverlay()
         else:
@@ -1182,6 +1240,18 @@ class MainWindow(QMainWindow):
                 size = widget.size() if widget.size().isValid() else widget.sizeHint()
                 overlay.bar_width = size.width()
                 overlay.bar_height = size.height()
+
+        if overlay_type == "input_hud":
+            overlay.input_hud_throttle_channel = default_channel_key
+            overlay.input_hud_brake_channel = default_channel_y_key
+            overlay.input_hud_steering_channel = "Steering"
+            overlay.background_override = True
+            overlay.background_color = QColor("#090a0c")
+            overlay.background_opacity = 0.78
+            widget.set_history_seconds(overlay.input_hud_history_seconds)
+            widget.set_steering_degrees_range(
+                overlay.input_hud_steering_degrees_range
+            )
 
         if overlay_type == "text":
             widget.set_format(overlay.text_format)
@@ -1370,6 +1440,14 @@ class MainWindow(QMainWindow):
             )
             if self._telemetry_data is not None:
                 self._setup_gps_track()
+        elif overlay_type == "input_hud":
+            self._add_overlay_instance(
+                "input_hud",
+                title="Input HUD",
+                default_anchor="bottom_right",
+                default_channel_key="Throttle",
+                default_channel_y_key="Brake",
+            )
         elif overlay_type == "rpm":
             self._add_overlay_instance(
                 "rpm",
@@ -1404,6 +1482,14 @@ class MainWindow(QMainWindow):
     def _on_overlay_position_changed(self, key, _pos):
         if self._edit_overlay_key == key:
             self._settings_panel.refresh_position()
+
+    def _value_for_mapped_channel(self, values, channel_or_key, fallback_key):
+        channel = channel_or_key
+        if channel not in values:
+            channel = self._channel_map.get(channel_or_key)
+        if channel is None and fallback_key:
+            channel = self._channel_map.get(fallback_key)
+        return values.get(channel, 0.0) if channel else 0.0
 
     def _update_overlays_at_time(self, time, for_export=False):
         if self._telemetry_data is None:
@@ -1473,6 +1559,36 @@ class MainWindow(QMainWindow):
                     value *= 100
                 overlay.widget.set_value(value)
 
+            elif overlay.type == "input_hud":
+                throttle_channel = getattr(
+                    overlay, "input_hud_throttle_channel", "Throttle"
+                )
+                brake_channel = getattr(overlay, "input_hud_brake_channel", "Brake")
+                steering_channel = getattr(
+                    overlay, "input_hud_steering_channel", "Steering"
+                )
+
+                throttle = (
+                    0.0
+                    if throttle_channel is None
+                    else self._value_for_mapped_channel(
+                        values, throttle_channel, "Throttle"
+                    )
+                )
+                brake = (
+                    0.0
+                    if brake_channel is None
+                    else self._value_for_mapped_channel(values, brake_channel, "Brake")
+                )
+                steering = (
+                    0.0
+                    if steering_channel is None
+                    else self._value_for_mapped_channel(
+                        values, steering_channel, "Steering"
+                    )
+                )
+                overlay.widget.set_inputs(throttle, brake, steering, time)
+
             elif overlay.type == "text":
                 channel = overlay.channel
                 if channel is None and overlay.default_channel_key:
@@ -1535,6 +1651,7 @@ class MainWindow(QMainWindow):
             self._get_global_background,
             self._set_global_background,
             self._apply_global_background,
+            self._channel_map,
         )
         self._settings_panel.set_overlay(adapter)
         self._video_player.set_overlay_edit_mode(key, True)
