@@ -32,6 +32,12 @@ class OverlayInstance:
         self.gg_x_title = "Long G"
         self.gg_y_title = "Lat G"
 
+        self.gps_window_before = 10.0
+        self.gps_window_after = 10.0
+        self.gps_arrow_size = 70
+        self.gps_speedometer_size = 100
+        self.gps_speed_label = "km/h"
+
         self.ferrari_speed_unit_text = "km/h"
         self.ferrari_rpm_label_text = "RPM \u00d7 100"
         self.ferrari_min_rpm = 0

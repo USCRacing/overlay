@@ -288,6 +288,57 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._gg_section)
         self._gg_section.hide()
 
+        # ---- GPS section --------------------------------------------
+        self._gps_section = QWidget()
+        self._gps_section.setStyleSheet("background: transparent;")
+        gps_layout = QVBoxLayout(self._gps_section)
+        gps_layout.setContentsMargins(0, 0, 0, 0)
+        gps_layout.setSpacing(8)
+        gps_layout.addWidget(self._divider())
+        gps_layout.addWidget(self._section_label("GPS Track"))
+
+        gps_window_row = QHBoxLayout()
+        self._gps_before_spin = QDoubleSpinBox()
+        self._gps_before_spin.setRange(0.0, 120.0)
+        self._gps_before_spin.setDecimals(1)
+        self._gps_before_spin.setSingleStep(0.5)
+        self._gps_before_spin.setSuffix(" s")
+        self._gps_before_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gps_before_spin.valueChanged.connect(self._on_gps_window_changed)
+        self._gps_after_spin = QDoubleSpinBox()
+        self._gps_after_spin.setRange(0.0, 120.0)
+        self._gps_after_spin.setDecimals(1)
+        self._gps_after_spin.setSingleStep(0.5)
+        self._gps_after_spin.setSuffix(" s")
+        self._gps_after_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gps_after_spin.valueChanged.connect(self._on_gps_window_changed)
+        gps_window_row.addWidget(QLabel("Before"))
+        gps_window_row.addWidget(self._gps_before_spin)
+        gps_window_row.addWidget(QLabel("After"))
+        gps_window_row.addWidget(self._gps_after_spin)
+        gps_layout.addLayout(gps_window_row)
+
+        self._gps_arrow_slider = self._create_slider("Arrow Size", 35, 140, 70)
+        gps_layout.addLayout(self._gps_arrow_slider[0])
+        self._gps_arrow_slider[1].valueChanged.connect(self._on_gps_arrow_changed)
+
+        self._gps_speedometer_slider = self._create_slider(
+            "Speedometer Size", 60, 160, 100
+        )
+        gps_layout.addLayout(self._gps_speedometer_slider[0])
+        self._gps_speedometer_slider[1].valueChanged.connect(
+            self._on_gps_speedometer_size_changed
+        )
+
+        self._gps_speed_label_input = QLineEdit()
+        self._gps_speed_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gps_speed_label_input.setPlaceholderText("Speed label")
+        self._gps_speed_label_input.textChanged.connect(self._on_gps_speed_label_changed)
+        gps_layout.addWidget(self._gps_speed_label_input)
+
+        layout.addWidget(self._gps_section)
+        self._gps_section.hide()
+
         # ---- Ferrari gauge section ---------------------------------
         self._ferrari_section = QWidget()
         self._ferrari_section.setStyleSheet("background: transparent;")
@@ -614,6 +665,28 @@ class SettingsPanel(QWidget):
             )
             self.overlay_updated.emit()
 
+    def _on_gps_window_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gps_window(
+                self._gps_before_spin.value(), self._gps_after_spin.value()
+            )
+            self.overlay_updated.emit()
+
+    def _on_gps_arrow_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gps_arrow_size(value)
+            self.overlay_updated.emit()
+
+    def _on_gps_speedometer_size_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gps_speedometer_size(value)
+            self.overlay_updated.emit()
+
+    def _on_gps_speed_label_changed(self, text):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_gps_speed_label(text)
+            self.overlay_updated.emit()
+
     def _on_ferrari_text_changed(self):
         if self._overlay and not self._updating_ui:
             self._overlay.set_ferrari_speed_unit_text(
@@ -728,6 +801,7 @@ class SettingsPanel(QWidget):
                 self._text_section.setVisible(overlay_type == "text")
                 self._bar_section.setVisible(overlay_type == "bar")
                 self._gg_section.setVisible(overlay_type == "gg")
+                self._gps_section.setVisible(overlay_type == "gps")
                 self._ferrari_section.setVisible(is_ferrari)
                 for widget in self._background_widgets:
                     widget.setVisible(not is_ferrari)
@@ -749,6 +823,9 @@ class SettingsPanel(QWidget):
                     self._channel_x_combo.hide()
                     self._channel_y_label.hide()
                     self._channel_y_combo.hide()
+                    self._channel_label.setText(
+                        "Speed Channel" if overlay_type == "gps" else "Channel"
+                    )
 
                 channel = getattr(overlay, "channel", None)
                 idx = self._channel_combo.findText(channel if channel else "None")
@@ -811,6 +888,23 @@ class SettingsPanel(QWidget):
                     self._gg_x_title_input.setText(getattr(overlay, "gg_x_title", ""))
                     self._gg_y_title_input.setText(getattr(overlay, "gg_y_title", ""))
 
+                if overlay_type == "gps":
+                    self._gps_before_spin.setValue(
+                        getattr(overlay, "gps_window_before", 10.0)
+                    )
+                    self._gps_after_spin.setValue(
+                        getattr(overlay, "gps_window_after", 10.0)
+                    )
+                    self._gps_arrow_slider[1].setValue(
+                        getattr(overlay, "gps_arrow_size", 70)
+                    )
+                    self._gps_speedometer_slider[1].setValue(
+                        getattr(overlay, "gps_speedometer_size", 100)
+                    )
+                    self._gps_speed_label_input.setText(
+                        getattr(overlay, "gps_speed_label", "km/h")
+                    )
+
                 if overlay_type == "ferrari":
                     self._ferrari_speed_unit_input.setText(
                         getattr(overlay, "ferrari_speed_unit_text", "km/h")
@@ -870,12 +964,14 @@ class SettingsPanel(QWidget):
                 self._text_section.hide()
                 self._bar_section.hide()
                 self._gg_section.hide()
+                self._gps_section.hide()
                 self._ferrari_section.hide()
                 for widget in self._background_widgets:
                     widget.show()
                 self._set_layout_visible(self._bg_opacity_slider[0], True)
                 self._channel_combo.show()
                 self._channel_label.show()
+                self._channel_label.setText("Channel")
                 self._channel_x_label.hide()
                 self._channel_x_combo.hide()
                 self._channel_y_label.hide()

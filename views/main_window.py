@@ -216,6 +216,26 @@ class OverlayAdapter:
         return self._overlay.gg_y_title
 
     @property
+    def gps_window_before(self):
+        return self._overlay.gps_window_before
+
+    @property
+    def gps_window_after(self):
+        return self._overlay.gps_window_after
+
+    @property
+    def gps_arrow_size(self):
+        return self._overlay.gps_arrow_size
+
+    @property
+    def gps_speedometer_size(self):
+        return self._overlay.gps_speedometer_size
+
+    @property
+    def gps_speed_label(self):
+        return self._overlay.gps_speed_label
+
+    @property
     def background_override(self):
         return self._overlay.background_override
 
@@ -398,6 +418,32 @@ class OverlayAdapter:
         self._overlay.gg_y_title = y_title
         if hasattr(self._overlay.widget, "set_axis_titles"):
             self._overlay.widget.set_axis_titles(x_title, y_title)
+
+    def set_gps_window(self, before_seconds, after_seconds):
+        self._overlay.gps_window_before = float(before_seconds)
+        self._overlay.gps_window_after = float(after_seconds)
+        if hasattr(self._overlay.widget, "set_time_window_bounds"):
+            self._overlay.widget.set_time_window_bounds(
+                self._overlay.gps_window_before,
+                self._overlay.gps_window_after,
+            )
+
+    def set_gps_arrow_size(self, size):
+        self._overlay.gps_arrow_size = max(35, min(140, int(size)))
+        if hasattr(self._overlay.widget, "set_arrow_size"):
+            self._overlay.widget.set_arrow_size(self._overlay.gps_arrow_size)
+
+    def set_gps_speedometer_size(self, size):
+        self._overlay.gps_speedometer_size = max(60, min(160, int(size)))
+        if hasattr(self._overlay.widget, "set_speedometer_size"):
+            self._overlay.widget.set_speedometer_size(
+                self._overlay.gps_speedometer_size
+            )
+
+    def set_gps_speed_label(self, text):
+        self._overlay.gps_speed_label = text if text else "km/h"
+        if hasattr(self._overlay.widget, "set_speed_label"):
+            self._overlay.widget.set_speed_label(self._overlay.gps_speed_label)
 
     def set_ferrari_speed_unit_text(self, text):
         self._overlay.ferrari_speed_unit_text = text if text else "km/h"
@@ -945,6 +991,7 @@ class MainWindow(QMainWindow):
             title="GPS Track",
             key="gps",
             default_anchor="bottom_left",
+            default_channel_key="Speed",
         )
         self._refresh_overlay_list()
         self._video_player.refresh_overlay_visibility()
@@ -1015,6 +1062,17 @@ class MainWindow(QMainWindow):
             widget.set_axis_visibility(overlay.gg_show_axes)
             widget.set_axis_titles(overlay.gg_x_title, overlay.gg_y_title)
 
+        if overlay_type == "gps":
+            overlay.background_override = True
+            overlay.background_color = QColor("#141414")
+            overlay.background_opacity = 0.9
+            widget.set_time_window_bounds(
+                overlay.gps_window_before, overlay.gps_window_after
+            )
+            widget.set_arrow_size(overlay.gps_arrow_size)
+            widget.set_speedometer_size(overlay.gps_speedometer_size)
+            widget.set_speed_label(overlay.gps_speed_label)
+
         if overlay_type == "ferrari":
             widget.set_speed_unit_text(overlay.ferrari_speed_unit_text)
             widget.set_rpm_label_text(overlay.ferrari_rpm_label_text)
@@ -1033,9 +1091,12 @@ class MainWindow(QMainWindow):
                 red=overlay.ferrari_shift_red_color,
             )
 
-        overlay.apply_background(
-            self._global_overlay_bg_color, self._global_overlay_bg_opacity
-        )
+        if overlay.background_override:
+            overlay.apply_background(overlay.background_color, overlay.background_opacity)
+        else:
+            overlay.apply_background(
+                self._global_overlay_bg_color, self._global_overlay_bg_opacity
+            )
 
         widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         widget.setVisible(True)
@@ -1169,6 +1230,7 @@ class MainWindow(QMainWindow):
                 "gps",
                 title="GPS Track",
                 default_anchor="bottom_left",
+                default_channel_key="Speed",
             )
             if self._telemetry_data is not None:
                 self._setup_gps_track()
@@ -1281,6 +1343,11 @@ class MainWindow(QMainWindow):
                 overlay.widget.set_value(value)
 
             elif overlay.type == "gps":
+                channel = overlay.channel
+                if channel is None and overlay.default_channel_key:
+                    channel = self._channel_map.get(overlay.default_channel_key)
+                value = values.get(channel) if channel else None
+                overlay.widget.set_speed(value)
                 overlay.widget.set_current_time(time)
 
     def _on_channel_toggled(self, name, state):
@@ -1506,6 +1573,8 @@ class MainWindow(QMainWindow):
             if lat_data and lon_data:
                 time_array = lat_data.get_time_array()
                 for overlay in gps_overlays:
+                    if overlay.channel is None:
+                        overlay.channel = self._channel_map.get("Speed")
                     overlay.widget.set_track_data(
                         lat_data.data, lon_data.data, time_array
                     )
