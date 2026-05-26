@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QLineEdit,
     QColorDialog,
+    QFileDialog,
     QHBoxLayout,
     QDoubleSpinBox,
     QSpinBox,
@@ -137,7 +138,8 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._divider())
 
         # ---- Channel section ----------------------------------------
-        layout.addWidget(self._section_label("Data Channel"))
+        self._channel_section_label = self._section_label("Data Channel")
+        layout.addWidget(self._channel_section_label)
 
         self._channel_label = QLabel("Channel")
         self._channel_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
@@ -259,6 +261,45 @@ class SettingsPanel(QWidget):
         bar_layout.addWidget(self._bar_color_button)
         layout.addWidget(self._bar_section)
         self._bar_section.hide()
+
+        # ---- Logo section -------------------------------------------
+        self._logo_section = QWidget()
+        self._logo_section.setStyleSheet("background: transparent;")
+        logo_layout = QVBoxLayout(self._logo_section)
+        logo_layout.setContentsMargins(0, 0, 0, 0)
+        logo_layout.setSpacing(8)
+        logo_layout.addWidget(self._divider())
+        logo_layout.addWidget(self._section_label("Logo"))
+
+        self._logo_path_label = QLabel("No logo selected")
+        self._logo_path_label.setWordWrap(True)
+        self._logo_path_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
+        )
+        logo_layout.addWidget(self._logo_path_label)
+
+        self._logo_select_button = QPushButton("Select Logo")
+        self._logo_select_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._logo_select_button.clicked.connect(self._on_logo_select_clicked)
+        logo_layout.addWidget(self._logo_select_button)
+
+        logo_size_row = QHBoxLayout()
+        self._logo_width_spin = QSpinBox()
+        self._logo_width_spin.setRange(40, 1000)
+        self._logo_width_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._logo_width_spin.valueChanged.connect(self._on_logo_size_changed)
+        self._logo_height_spin = QSpinBox()
+        self._logo_height_spin.setRange(30, 800)
+        self._logo_height_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._logo_height_spin.valueChanged.connect(self._on_logo_size_changed)
+        logo_size_row.addWidget(QLabel("W"))
+        logo_size_row.addWidget(self._logo_width_spin)
+        logo_size_row.addWidget(QLabel("H"))
+        logo_size_row.addWidget(self._logo_height_spin)
+        logo_layout.addLayout(logo_size_row)
+
+        layout.addWidget(self._logo_section)
+        self._logo_section.hide()
 
         # ---- Input HUD section --------------------------------------
         self._input_hud_section = QWidget()
@@ -738,6 +779,28 @@ class SettingsPanel(QWidget):
             self._update_color_button(self._bar_color_button, color)
             self.overlay_updated.emit()
 
+    def _on_logo_select_clicked(self):
+        if not self._overlay:
+            return
+        current = getattr(self._overlay, "logo_path", "")
+        path, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Select Logo",
+            current,
+            "Images (*.png *.jpg *.jpeg *.bmp *.webp *.gif);;All Files (*)",
+        )
+        if path:
+            self._overlay.set_logo_path(path)
+            self._logo_path_label.setText(path)
+            self.overlay_updated.emit()
+
+    def _on_logo_size_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_logo_size(
+                self._logo_width_spin.value(), self._logo_height_spin.value()
+            )
+            self.overlay_updated.emit()
+
     def _on_input_hud_steering_range_changed(self, value):
         if self._overlay and not self._updating_ui:
             self._overlay.set_input_hud_steering_degrees_range(value)
@@ -920,6 +983,7 @@ class SettingsPanel(QWidget):
                 is_input_hud = overlay_type == "input_hud"
                 self._text_section.setVisible(overlay_type == "text")
                 self._bar_section.setVisible(overlay_type == "bar")
+                self._logo_section.setVisible(overlay_type == "logo")
                 self._input_hud_section.setVisible(is_input_hud)
                 self._gg_section.setVisible(overlay_type == "gg")
                 self._gps_section.setVisible(overlay_type == "gps")
@@ -927,6 +991,7 @@ class SettingsPanel(QWidget):
                 for widget in self._background_widgets:
                     widget.setVisible(not is_ferrari)
                 self._set_layout_visible(self._bg_opacity_slider[0], not is_ferrari)
+                self._channel_section_label.setVisible(overlay_type != "logo")
 
                 if overlay_type == "gg":
                     self._channel_combo.hide()
@@ -947,6 +1012,13 @@ class SettingsPanel(QWidget):
                     self._channel_label.setText("Throttle Channel")
                     self._channel_x_label.setText("Brake Channel")
                     self._channel_y_label.setText("Steering Channel")
+                elif overlay_type == "logo":
+                    self._channel_combo.hide()
+                    self._channel_label.hide()
+                    self._channel_x_label.hide()
+                    self._channel_x_combo.hide()
+                    self._channel_y_label.hide()
+                    self._channel_y_combo.hide()
                 else:
                     self._channel_combo.show()
                     self._channel_label.show()
@@ -1013,6 +1085,16 @@ class SettingsPanel(QWidget):
                     self._update_color_button(
                         self._bar_color_button,
                         getattr(overlay, "bar_color", QColor("#2ecc71")),
+                    )
+
+                if overlay_type == "logo":
+                    logo_path = getattr(overlay, "logo_path", "")
+                    self._logo_path_label.setText(
+                        logo_path if logo_path else "No logo selected"
+                    )
+                    self._logo_width_spin.setValue(getattr(overlay, "logo_width", 180))
+                    self._logo_height_spin.setValue(
+                        getattr(overlay, "logo_height", 100)
                     )
 
                 if is_input_hud:
@@ -1121,6 +1203,7 @@ class SettingsPanel(QWidget):
             else:
                 self._text_section.hide()
                 self._bar_section.hide()
+                self._logo_section.hide()
                 self._input_hud_section.hide()
                 self._gg_section.hide()
                 self._gps_section.hide()
@@ -1128,6 +1211,7 @@ class SettingsPanel(QWidget):
                 for widget in self._background_widgets:
                     widget.show()
                 self._set_layout_visible(self._bg_opacity_slider[0], True)
+                self._channel_section_label.show()
                 self._channel_combo.show()
                 self._channel_label.show()
                 self._channel_label.setText("Channel")

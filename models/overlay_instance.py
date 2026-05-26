@@ -27,6 +27,10 @@ class OverlayInstance:
         self.bar_height = 110
         self.bar_size_overridden = False
 
+        self.logo_path = ""
+        self.logo_width = 180
+        self.logo_height = 100
+
         self.input_hud_throttle_channel = None
         self.input_hud_brake_channel = None
         self.input_hud_steering_channel = None
