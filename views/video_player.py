@@ -320,6 +320,9 @@ class VideoPlayer(QWidget):
         for widget, proxy in self._overlays.values():
             proxy.setVisible(widget.isVisible())
 
+    def relayout_overlays(self):
+        self._update_overlay_positions()
+
     def set_overlay_edit_mode(self, active_key=None, enabled=False):
         for key, (widget, proxy) in self._overlays.items():
             is_active = enabled and key == active_key

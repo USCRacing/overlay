@@ -32,6 +32,7 @@ from widgets.gg_diagram import GGDiagram
 from widgets.bar_overlay import BarOverlay
 from widgets.input_hud import InputHud
 from widgets.text_overlay import TextOverlay
+from widgets.logo_overlay import LogoOverlay
 from widgets.gps_track import GPSTrack
 from widgets.multi_channel_plot import MultiChannelPlot
 from models.overlay_instance import OverlayInstance
@@ -368,6 +369,18 @@ class OverlayAdapter:
         return self._overlay.gps_speed_label
 
     @property
+    def logo_path(self):
+        return self._overlay.logo_path
+
+    @property
+    def logo_width(self):
+        return self._overlay.logo_width
+
+    @property
+    def logo_height(self):
+        return self._overlay.logo_height
+
+    @property
     def background_override(self):
         return self._overlay.background_override
 
@@ -620,6 +633,20 @@ class OverlayAdapter:
         self._overlay.gps_speed_label = text if text else "km/h"
         if hasattr(self._overlay.widget, "set_speed_label"):
             self._overlay.widget.set_speed_label(self._overlay.gps_speed_label)
+
+    def set_logo_path(self, path):
+        self._overlay.logo_path = path or ""
+        if hasattr(self._overlay.widget, "set_logo_path"):
+            self._overlay.widget.set_logo_path(self._overlay.logo_path)
+
+    def set_logo_size(self, width, height):
+        self._overlay.logo_width = max(40, int(width))
+        self._overlay.logo_height = max(30, int(height))
+        if hasattr(self._overlay.widget, "set_logo_size"):
+            self._overlay.widget.set_logo_size(
+                self._overlay.logo_width, self._overlay.logo_height
+            )
+        self._video_player.relayout_overlays()
 
     def set_ferrari_speed_unit_text(self, text):
         self._overlay.ferrari_speed_unit_text = text if text else "km/h"
@@ -970,6 +997,7 @@ class MainWindow(QMainWindow):
         self._overlay_type_combo.addItem("Input HUD", "input_hud")
         self._overlay_type_combo.addItem("Bar", "bar")
         self._overlay_type_combo.addItem("Text", "text")
+        self._overlay_type_combo.addItem("Logo", "logo")
         self._overlay_type_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._add_overlay_button = QPushButton("+ Add")
         self._add_overlay_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
@@ -1213,6 +1241,8 @@ class MainWindow(QMainWindow):
             widget = InputHud()
         elif overlay_type == "text":
             widget = TextOverlay()
+        elif overlay_type == "logo":
+            widget = LogoOverlay()
         else:
             return
 
@@ -1257,6 +1287,10 @@ class MainWindow(QMainWindow):
             widget.set_format(overlay.text_format)
             widget.set_text_color(overlay.text_color)
             widget.set_font_size(overlay.text_size)
+
+        if overlay_type == "logo":
+            widget.set_logo_size(overlay.logo_width, overlay.logo_height)
+            widget.set_logo_path(overlay.logo_path)
 
         if overlay_type == "gg":
             overlay.background_override = True
@@ -1422,6 +1456,12 @@ class MainWindow(QMainWindow):
                 "text",
                 title="Text",
                 default_anchor="top_left",
+            )
+        elif overlay_type == "logo":
+            self._add_overlay_instance(
+                "logo",
+                title="Logo",
+                default_anchor="top_right",
             )
         elif overlay_type == "gg":
             self._add_overlay_instance(
@@ -1688,6 +1728,7 @@ class MainWindow(QMainWindow):
             checkbox.blockSignals(False)
         if button:
             button.setEnabled(overlay.enabled)
+        self._video_player.relayout_overlays()
 
     def _on_plot_time_clicked(self, time):
         video_time = time - self._sync_offset
