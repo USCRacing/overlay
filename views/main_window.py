@@ -35,6 +35,7 @@ from widgets.logo_overlay import LogoOverlay
 from widgets.gps_track import GPSTrack
 from widgets.multi_channel_plot import MultiChannelPlot
 from models.overlay_instance import OverlayInstance
+from .derived_channel_dialog import DerivedChannelDialog
 from .export_dialog import ExportDialog
 from controllers.export_renderer import render_export, ExportError
 
@@ -967,6 +968,13 @@ class MainWindow(QMainWindow):
         parse_button.clicked.connect(lambda: self.parse_data())
         toolbar.addWidget(parse_button)
 
+        self._math_channel_button = QPushButton("Math Channel")
+        self._math_channel_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._math_channel_button.setEnabled(False)
+        self._math_channel_button.setToolTip("Parse telemetry data before creating math channels.")
+        self._math_channel_button.clicked.connect(lambda: self.open_derived_channel_dialog())
+        toolbar.addWidget(self._math_channel_button)
+
         sep = QWidget()
         sep.setFixedWidth(1)
         sep.setStyleSheet(f"background: {T.BORDER_SUBTLE};")
@@ -1846,8 +1854,65 @@ class MainWindow(QMainWindow):
         self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
         self._update_info_panel()
         self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+        self._math_channel_button.setEnabled(True)
+        self._math_channel_button.setToolTip("Create a derived channel from telemetry math.")
         self._update_plot_selection()
         self._update_status()
+
+    def open_derived_channel_dialog(self):
+        if self._telemetry_data is None:
+            QMessageBox.warning(
+                self, "Math Channel", "Parse telemetry data before creating channels."
+            )
+            return
+
+        dialog = DerivedChannelDialog(self._telemetry_data, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+
+        result = dialog.result_data
+        if not result:
+            return
+
+        name = result["name"]
+        was_plotted = self._multi_plot.has_channel(name)
+        if was_plotted:
+            self._remove_plot_channel(name)
+
+        try:
+            self._telemetry_data.add_derived_channel(
+                name,
+                result["data"],
+                unit=result["unit"],
+                frequency=result["frequency"],
+                overwrite=result["overwrite"],
+                formula=result["formula"],
+                base_channel=result["base_channel"],
+                references=result["references"],
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Math Channel", str(exc))
+            if was_plotted:
+                self._add_plot_channel(name)
+            return
+
+        self._map_channels()
+        self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
+        self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+        self._update_info_panel()
+        if was_plotted:
+            self._add_plot_channel(name)
+            checkbox = self._channel_checkboxes.get(name)
+            if checkbox is not None:
+                checkbox.blockSignals(True)
+                checkbox.setChecked(True)
+                checkbox.blockSignals(False)
+
+        summary = result["summary"]
+        action = "Updated" if result["overwrite"] else "Created"
+        self.statusBar().showMessage(
+            f"{action} {name}: {summary['valid_count']} valid samples", 4000
+        )
 
     def _map_channels(self):
         self._channel_map = {}
@@ -2002,6 +2067,9 @@ class MainWindow(QMainWindow):
         lines = []
         lines.append(f"Duration: {self._telemetry_data.duration:.1f}s")
         lines.append(f"Channels: {len(self._telemetry_data.get_channel_names())}")
+        derived_count = len(self._telemetry_data.derived_channel_names)
+        if derived_count:
+            lines.append(f"Math Channels: {derived_count}")
 
         if self._info_expanded:
             metadata = self._telemetry_data.metadata
