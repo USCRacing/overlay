@@ -168,6 +168,7 @@ class OverlayAdapter:
         set_global_bg,
         apply_global_bg,
         channel_map=None,
+        get_channel=None,
     ):
         self._overlay = overlay
         self._video_player = video_player
@@ -175,6 +176,7 @@ class OverlayAdapter:
         self._set_global_bg = set_global_bg
         self._apply_global_bg = apply_global_bg
         self._channel_map = channel_map or {}
+        self._get_channel = get_channel or (lambda _name: None)
 
     @property
     def overlay_type(self):
@@ -268,12 +270,48 @@ class OverlayAdapter:
         return self._overlay.text_format
 
     @property
+    def text_title(self):
+        return self._overlay.text_title
+
+    @property
     def text_color(self):
         return self._overlay.text_color
 
     @property
     def text_size(self):
         return self._overlay.text_size
+
+    @property
+    def text_title_size(self):
+        return self._overlay.text_title_size
+
+    @property
+    def text_title_size_overridden(self):
+        return self._overlay.text_title_size_overridden
+
+    @property
+    def text_show_graph(self):
+        return self._overlay.text_show_graph
+
+    @property
+    def text_graph_min(self):
+        return self._overlay.text_graph_min
+
+    @property
+    def text_graph_max(self):
+        return self._overlay.text_graph_max
+
+    @property
+    def text_graph_line_color(self):
+        return self._overlay.text_graph_line_color
+
+    @property
+    def text_graph_show_minor(self):
+        return self._overlay.text_graph_show_minor
+
+    @property
+    def text_graph_minor_interval(self):
+        return self._overlay.text_graph_minor_interval
 
     @property
     def bar_orientation(self):
@@ -478,7 +516,11 @@ class OverlayAdapter:
         proxy.setOpacity(opacity)
 
     def set_channel(self, channel_name):
+        previous_channel = self._overlay.channel
         self._overlay.channel = channel_name
+        if self._overlay.type == "text":
+            self._apply_text_channel_defaults(channel_name, previous_channel)
+            self._sync_text_widget_settings()
 
     def set_channel_x(self, channel_name):
         self._overlay.channel = channel_name
@@ -507,6 +549,11 @@ class OverlayAdapter:
         if hasattr(self._overlay.widget, "set_format"):
             self._overlay.widget.set_format(self._overlay.text_format)
 
+    def set_text_title(self, title):
+        self._overlay.text_title = title or ""
+        if hasattr(self._overlay.widget, "set_title"):
+            self._overlay.widget.set_title(self._overlay.text_title)
+
     def set_text_color(self, color):
         self._overlay.text_color = color
         if hasattr(self._overlay.widget, "set_text_color"):
@@ -516,6 +563,94 @@ class OverlayAdapter:
         self._overlay.text_size = size
         if hasattr(self._overlay.widget, "set_font_size"):
             self._overlay.widget.set_font_size(size)
+        if not getattr(self._overlay, "text_title_size_overridden", False):
+            self._overlay.text_title_size = size
+            if hasattr(self._overlay.widget, "set_title_font_size"):
+                self._overlay.widget.set_title_font_size(size)
+
+    def set_text_title_size(self, size):
+        self._overlay.text_title_size = size
+        self._overlay.text_title_size_overridden = True
+        if hasattr(self._overlay.widget, "set_title_font_size"):
+            self._overlay.widget.set_title_font_size(size)
+
+    def set_text_show_graph(self, show):
+        self._overlay.text_show_graph = bool(show)
+        if hasattr(self._overlay.widget, "set_show_graph"):
+            self._overlay.widget.set_show_graph(self._overlay.text_show_graph)
+        self._video_player.relayout_overlays()
+
+    def set_text_graph_range(self, min_value, max_value):
+        min_value = float(min_value)
+        max_value = float(max_value)
+        if max_value <= min_value:
+            max_value = min_value + 1.0
+        self._overlay.text_graph_min = min_value
+        self._overlay.text_graph_max = max_value
+        if hasattr(self._overlay.widget, "set_graph_range"):
+            self._overlay.widget.set_graph_range(min_value, max_value)
+
+    def set_text_graph_line_color(self, color):
+        self._overlay.text_graph_line_color = color
+        if hasattr(self._overlay.widget, "set_graph_line_color"):
+            self._overlay.widget.set_graph_line_color(color)
+
+    def set_text_graph_minor_lines(self, show, interval):
+        interval = max(0.000001, float(interval))
+        self._overlay.text_graph_show_minor = bool(show)
+        self._overlay.text_graph_minor_interval = interval
+        if hasattr(self._overlay.widget, "set_minor_lines"):
+            self._overlay.widget.set_minor_lines(show, interval)
+
+    def _apply_text_channel_defaults(self, channel_name, previous_channel=None):
+        if not channel_name:
+            if hasattr(self._overlay.widget, "set_channel_name"):
+                self._overlay.widget.set_channel_name("")
+            self._overlay.text_graph_range_channel = None
+            return
+        if (
+            previous_channel == channel_name
+            and self._overlay.text_graph_range_channel == channel_name
+        ):
+            return
+        resolved_name = self._channel_map.get(channel_name, channel_name)
+        if hasattr(self._overlay.widget, "set_channel_name"):
+            self._overlay.widget.set_channel_name(channel_name)
+        if resolved_name is None:
+            return
+        channel = self._get_channel(resolved_name)
+        try:
+            min_value = channel.min_value
+            max_value = channel.max_value
+        except (AttributeError, ValueError, TypeError):
+            return
+        if max_value <= min_value:
+            max_value = min_value + 1.0
+        self._overlay.text_graph_min = min_value
+        self._overlay.text_graph_max = max_value
+        self._overlay.text_graph_range_channel = channel_name
+
+    def _sync_text_widget_settings(self):
+        widget = self._overlay.widget
+        if hasattr(widget, "set_title"):
+            widget.set_title(self._overlay.text_title)
+        if hasattr(widget, "set_channel_name"):
+            widget.set_channel_name(self._overlay.channel or "")
+        if hasattr(widget, "set_title_font_size"):
+            widget.set_title_font_size(self._overlay.text_title_size)
+        if hasattr(widget, "set_show_graph"):
+            widget.set_show_graph(self._overlay.text_show_graph)
+        if hasattr(widget, "set_graph_range"):
+            widget.set_graph_range(self._overlay.text_graph_min, self._overlay.text_graph_max)
+        if hasattr(widget, "set_graph_line_color"):
+            widget.set_graph_line_color(self._overlay.text_graph_line_color)
+        if hasattr(widget, "set_minor_lines"):
+            widget.set_minor_lines(
+                self._overlay.text_graph_show_minor,
+                self._overlay.text_graph_minor_interval,
+            )
+        if hasattr(widget, "set_history_seconds"):
+            widget.set_history_seconds(self._overlay.text_history_seconds)
 
     def set_bar_orientation(self, orientation):
         self._overlay.bar_orientation = orientation
@@ -1237,9 +1372,23 @@ class MainWindow(QMainWindow):
             widget.set_steering_degrees_range(overlay.input_hud_steering_degrees_range)
 
         if overlay_type == "text":
+            overlay.background_override = True
+            overlay.background_color = QColor("#000000")
+            overlay.background_opacity = 1.0
+            widget.set_title(overlay.text_title)
+            widget.set_channel_name(overlay.channel or "")
             widget.set_format(overlay.text_format)
             widget.set_text_color(overlay.text_color)
             widget.set_font_size(overlay.text_size)
+            widget.set_title_font_size(overlay.text_title_size)
+            widget.set_show_graph(overlay.text_show_graph)
+            widget.set_graph_range(overlay.text_graph_min, overlay.text_graph_max)
+            widget.set_graph_line_color(overlay.text_graph_line_color)
+            widget.set_minor_lines(
+                overlay.text_graph_show_minor,
+                overlay.text_graph_minor_interval,
+            )
+            widget.set_history_seconds(overlay.text_history_seconds)
 
         if overlay_type == "logo":
             widget.set_logo_size(overlay.logo_width, overlay.logo_height)
@@ -1541,7 +1690,7 @@ class MainWindow(QMainWindow):
                 if channel is None and overlay.default_channel_key:
                     channel = self._channel_map.get(overlay.default_channel_key)
                 value = values.get(channel) if channel else None
-                overlay.widget.set_value(value)
+                overlay.widget.set_value(value, time)
 
             elif overlay.type == "gps":
                 channel = overlay.channel
@@ -1599,6 +1748,7 @@ class MainWindow(QMainWindow):
             self._set_global_background,
             self._apply_global_background,
             self._channel_map,
+            self._telemetry_data.get_channel if self._telemetry_data else None,
         )
         self._settings_panel.set_overlay(adapter)
         self._video_player.set_overlay_edit_mode(key, True)

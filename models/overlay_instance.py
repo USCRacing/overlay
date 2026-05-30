@@ -18,8 +18,19 @@ class OverlayInstance:
         self.channel_y = None
 
         self.text_format = "{value}"
+        self.text_title = ""
         self.text_color = QColor("#ffffff")
         self.text_size = 16
+        self.text_title_size = 16
+        self.text_title_size_overridden = False
+        self.text_show_graph = True
+        self.text_graph_min = 0.0
+        self.text_graph_max = 100.0
+        self.text_graph_line_color = QColor("#ff6b35")
+        self.text_graph_show_minor = False
+        self.text_graph_minor_interval = 10.0
+        self.text_history_seconds = 4.0
+        self.text_graph_range_channel = None
 
         self.bar_orientation = "vertical"
         self.bar_min = 0.0

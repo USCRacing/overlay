@@ -180,6 +180,11 @@ class SettingsPanel(QWidget):
         text_layout.setSpacing(8)
         text_layout.addWidget(self._divider())
         text_layout.addWidget(self._section_label("Text"))
+        self._text_title_input = QLineEdit()
+        self._text_title_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_title_input.setPlaceholderText("Title (empty uses channel name)")
+        self._text_title_input.textChanged.connect(self._on_text_title_changed)
+        text_layout.addWidget(self._text_title_input)
         self._text_format_input = QLineEdit()
         self._text_format_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._text_format_input.setPlaceholderText("e.g.  OIL TEMP: {value:.1f} °C")
@@ -188,10 +193,54 @@ class SettingsPanel(QWidget):
         self._text_size_slider = self._create_slider("Font Size", 8, 48, 18, "px")
         text_layout.addLayout(self._text_size_slider[0])
         self._text_size_slider[1].valueChanged.connect(self._on_text_size_changed)
+        self._text_title_size_slider = self._create_slider("Title Font Size", 8, 48, 18, "px")
+        text_layout.addLayout(self._text_title_size_slider[0])
+        self._text_title_size_slider[1].valueChanged.connect(self._on_text_title_size_changed)
         self._text_color_button = QPushButton("Pick Text Color")
         self._text_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._text_color_button.clicked.connect(self._on_text_color_clicked)
         text_layout.addWidget(self._text_color_button)
+        self._text_show_graph_checkbox = QCheckBox("Show graph")
+        self._text_show_graph_checkbox.stateChanged.connect(self._on_text_show_graph_changed)
+        text_layout.addWidget(self._text_show_graph_checkbox)
+        text_range_row = QHBoxLayout()
+        self._text_graph_min_spin = QDoubleSpinBox()
+        self._text_graph_min_spin.setRange(-1000000, 1000000)
+        self._text_graph_min_spin.setDecimals(3)
+        self._text_graph_min_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_graph_min_spin.valueChanged.connect(self._on_text_graph_range_changed)
+        self._text_graph_max_spin = QDoubleSpinBox()
+        self._text_graph_max_spin.setRange(-1000000, 1000000)
+        self._text_graph_max_spin.setDecimals(3)
+        self._text_graph_max_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_graph_max_spin.valueChanged.connect(self._on_text_graph_range_changed)
+        text_range_row.addWidget(QLabel("Graph Min"))
+        text_range_row.addWidget(self._text_graph_min_spin)
+        text_range_row.addWidget(QLabel("Max"))
+        text_range_row.addWidget(self._text_graph_max_spin)
+        text_layout.addLayout(text_range_row)
+        self._text_graph_minor_checkbox = QCheckBox("Show minor horizontal lines")
+        self._text_graph_minor_checkbox.stateChanged.connect(self._on_text_graph_minor_changed)
+        text_layout.addWidget(self._text_graph_minor_checkbox)
+        minor_row = QHBoxLayout()
+        minor_label = QLabel("Minor Interval")
+        minor_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
+        self._text_graph_minor_interval_spin = QDoubleSpinBox()
+        self._text_graph_minor_interval_spin.setRange(0.000001, 1000000)
+        self._text_graph_minor_interval_spin.setDecimals(3)
+        self._text_graph_minor_interval_spin.setSingleStep(1.0)
+        self._text_graph_minor_interval_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_graph_minor_interval_spin.valueChanged.connect(
+            self._on_text_graph_minor_changed
+        )
+        minor_row.addWidget(minor_label)
+        minor_row.addStretch()
+        minor_row.addWidget(self._text_graph_minor_interval_spin)
+        text_layout.addLayout(minor_row)
+        self._text_graph_color_button = QPushButton("Pick Graph Line Color")
+        self._text_graph_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._text_graph_color_button.clicked.connect(self._on_text_graph_color_clicked)
+        text_layout.addWidget(self._text_graph_color_button)
         layout.addWidget(self._text_section)
         self._text_section.hide()
 
@@ -631,6 +680,8 @@ class SettingsPanel(QWidget):
                 self._overlay.set_input_hud_throttle_channel(channel)
             else:
                 self._overlay.set_channel(channel)
+                if getattr(self._overlay, "overlay_type", "") == "text":
+                    self._sync_text_graph_range_fields()
             self.overlay_updated.emit()
 
     def _on_channel_x_changed(self, channel_name):
@@ -678,9 +729,23 @@ class SettingsPanel(QWidget):
             self._overlay.set_text_format(text)
             self.overlay_updated.emit()
 
+    def _on_text_title_changed(self, text):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_text_title(text)
+            self.overlay_updated.emit()
+
     def _on_text_size_changed(self, value):
         if self._overlay and not self._updating_ui:
             self._overlay.set_text_size(value)
+            if not getattr(self._overlay, "text_title_size_overridden", False):
+                self._text_title_size_slider[1].blockSignals(True)
+                self._text_title_size_slider[1].setValue(value)
+                self._text_title_size_slider[1].blockSignals(False)
+            self.overlay_updated.emit()
+
+    def _on_text_title_size_changed(self, value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_text_title_size(value)
             self.overlay_updated.emit()
 
     def _on_text_color_clicked(self):
@@ -690,6 +755,42 @@ class SettingsPanel(QWidget):
         if color.isValid():
             self._overlay.set_text_color(color)
             self._update_color_button(self._text_color_button, color)
+            self.overlay_updated.emit()
+
+    def _on_text_show_graph_changed(self, state):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_text_show_graph(state == Qt.CheckState.Checked.value)
+            self.overlay_updated.emit()
+
+    def _on_text_graph_range_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            min_value = self._text_graph_min_spin.value()
+            max_value = self._text_graph_max_spin.value()
+            if max_value <= min_value:
+                max_value = min_value + 1.0
+                self._text_graph_max_spin.blockSignals(True)
+                self._text_graph_max_spin.setValue(max_value)
+                self._text_graph_max_spin.blockSignals(False)
+            self._overlay.set_text_graph_range(min_value, max_value)
+            self.overlay_updated.emit()
+
+    def _on_text_graph_color_clicked(self):
+        if not self._overlay:
+            return
+        color = QColorDialog.getColor(
+            self._overlay.text_graph_line_color, self, "Select Graph Line Color"
+        )
+        if color.isValid():
+            self._overlay.set_text_graph_line_color(color)
+            self._update_color_button(self._text_graph_color_button, color)
+            self.overlay_updated.emit()
+
+    def _on_text_graph_minor_changed(self, _value):
+        if self._overlay and not self._updating_ui:
+            self._overlay.set_text_graph_minor_lines(
+                self._text_graph_minor_checkbox.isChecked(),
+                self._text_graph_minor_interval_spin.value(),
+            )
             self.overlay_updated.emit()
 
     def _on_bar_orientation_changed(self, orientation):
@@ -996,11 +1097,29 @@ class SettingsPanel(QWidget):
                     self._channel_y_combo.setCurrentIndex(idx_y)
 
                 if overlay_type == "text":
+                    self._text_title_input.setText(getattr(overlay, "text_title", ""))
                     self._text_format_input.setText(getattr(overlay, "text_format", "{value}"))
                     self._text_size_slider[1].setValue(getattr(overlay, "text_size", 18))
+                    self._text_title_size_slider[1].setValue(
+                        getattr(overlay, "text_title_size", getattr(overlay, "text_size", 18))
+                    )
                     self._update_color_button(
                         self._text_color_button,
                         getattr(overlay, "text_color", QColor("#ffffff")),
+                    )
+                    self._text_show_graph_checkbox.setChecked(
+                        getattr(overlay, "text_show_graph", True)
+                    )
+                    self._sync_text_graph_range_fields()
+                    self._text_graph_minor_checkbox.setChecked(
+                        getattr(overlay, "text_graph_show_minor", False)
+                    )
+                    self._text_graph_minor_interval_spin.setValue(
+                        getattr(overlay, "text_graph_minor_interval", 10.0)
+                    )
+                    self._update_color_button(
+                        self._text_graph_color_button,
+                        getattr(overlay, "text_graph_line_color", QColor("#ff6b35")),
                     )
 
                 if overlay_type == "bar":
@@ -1172,6 +1291,18 @@ class SettingsPanel(QWidget):
 
     def refresh_position(self):
         self._update_position_pixels()
+
+    def _sync_text_graph_range_fields(self):
+        if not self._overlay:
+            return
+        min_value = getattr(self._overlay, "text_graph_min", 0.0)
+        max_value = getattr(self._overlay, "text_graph_max", 100.0)
+        self._text_graph_min_spin.blockSignals(True)
+        self._text_graph_max_spin.blockSignals(True)
+        self._text_graph_min_spin.setValue(min_value)
+        self._text_graph_max_spin.setValue(max_value)
+        self._text_graph_min_spin.blockSignals(False)
+        self._text_graph_max_spin.blockSignals(False)
 
     def _sync_gg_tick_limits(self, max_g):
         major = min(max_g, self._gg_major_tick_spin.value())
