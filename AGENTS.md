@@ -4,7 +4,7 @@
 
 Telemetry Overlay Application - A PyQt6-based desktop application for parsing MoTeC `.ld` telemetry files and overlaying real-time telemetry data onto video recordings.
 
-## Current Product State (2026-02)
+## Current Product State (2026-05)
 
 - Video timeline uses a dual-handle range slider for export in/out selection.
 - Telemetry sync uses a fixed-width selection window in plots:
@@ -12,7 +12,7 @@ Telemetry Overlay Application - A PyQt6-based desktop application for parsing Mo
   - Plot window movement defines sync offset.
 - Export uses offline FFmpeg rendering (`controllers/export_renderer.py`) and burns overlays into output video.
 - Export dialog supports progress, cancel, and done mode (`views/export_dialog.py`).
-- Overlay customization includes text, RPM, GG, GPS, and configurable bar sizes.
+- Overlay customization includes Gauge, text, bar, Input HUD, GG, GPS, and logo overlays.
 
 ## Build/Run Commands
 
@@ -30,7 +30,7 @@ uv run main.py --ld-file path/to/data.ld --video-file path/to/video.mp4
 uv run main.py --config path/to/config.json
 
 # Byte-compile key files for quick validation
-uv run python -m py_compile views/main_window.py controllers/export_renderer.py
+uv run python -m py_compile main.py config.py views/main_window.py views/settings_panel.py views/video_player.py controllers/export_renderer.py widgets/*.py models/*.py parsers/*.py utils/*.py
 ```
 
 ## Testing
@@ -48,16 +48,16 @@ uv run pytest tests/test_channel.py
 uv run pytest tests/test_channel.py::test_get_value_at_time -v
 ```
 
-## Linting/Type Checking
+## Linting/Formatting
 
 ```bash
-# Type checking with mypy (if installed)
-uv run mypy .
-
-# Linting with ruff (if installed)
+# Linting with ruff
 uv run ruff check .
 
-# Format with ruff
+# Check formatting
+uv run ruff format --check .
+
+# Format with ruff when intentionally updating style
 uv run ruff format .
 ```
 
@@ -74,9 +74,11 @@ uv run ruff format .
 │   └── channel.py
 │   └── overlay_instance.py   # Overlay config/state model
 ├── widgets/             # UI widgets for overlays and plots
-│   ├── rpm_gauge.py     # Tachometer (QPainter-based)
+│   ├── gauge_overlay.py # Combined RPM/speed gauge overlay
 │   ├── gg_diagram.py    # G-force diagram (pyqtgraph)
 │   ├── bar_overlay.py   # Generic telemetry bar overlay
+│   ├── input_hud.py     # Throttle/brake/steering HUD
+│   ├── logo_overlay.py  # Image/logo overlay
 │   ├── gps_track.py     # GPS track map
 │   ├── text_overlay.py  # Generic telemetry text overlay
 │   ├── channel_plot.py  # Time-series plot with selection region
@@ -87,7 +89,7 @@ uv run ruff format .
 │   ├── video_player.py  # QGraphicsView + QMediaPlayer
 │   ├── settings_panel.py
 │   └── export_dialog.py # Export options/progress dialog
-├── controllers/         # Data/playback logic
+├── controllers/         # Export logic
 │   └── export_renderer.py # FFmpeg offline frame renderer
 └── utils/               # Helper functions
 ```
@@ -123,7 +125,7 @@ from .channel import Channel
 
 ### Naming Conventions
 
-- **Classes**: PascalCase (e.g., `RpmGauge`, `TelemetryData`, `VideoPlayer`)
+- **Classes**: PascalCase (e.g., `GaugeOverlay`, `TelemetryData`, `VideoPlayer`)
 - **Functions/Methods**: snake_case (e.g., `load_from_ld`, `get_value_at_time`)
 - **Private attributes**: `_leading_underscore` (e.g., `self._rpm`, `self._channels`)
 - **Properties**: `@property` decorator for getters, no underscore in public access

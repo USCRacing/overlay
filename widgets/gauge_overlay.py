@@ -1,7 +1,7 @@
 """
-Ferrari Luce-style combined RPM / Speed gauge overlay widget.
+Motorsport-style combined RPM / Speed gauge overlay widget.
 
-Visual design mirrors the Ferrari Luce digital instrument cluster:
+Visual design mirrors the Motorsport digital instrument cluster:
   - Outer segmented shift-light ring (10 segments, symmetric around top)
       · 3 outer segments each side  → yellow  (RPM < 8 000)
       · 1 mid segment each side     → orange  (RPM ≥ 8 000)
@@ -129,8 +129,8 @@ def _point_on_circle(cx, cy, r, angle_deg):
     return cx + r * math.cos(rad), cy - r * math.sin(rad)
 
 
-class FerrariGauge(QWidget):
-    """Ferrari Luce-inspired RPM + Speed circular gauge."""
+class GaugeOverlay(QWidget):
+    """Motorsport-inspired RPM + Speed circular gauge."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -322,9 +322,7 @@ class FerrariGauge(QWidget):
         grad.setColorAt(1.00, QColor("#080808"))
         painter.setBrush(QBrush(grad))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(
-            QRectF(cx - outer_r, cy - outer_r, outer_r * 2, outer_r * 2)
-        )
+        painter.drawEllipse(QRectF(cx - outer_r, cy - outer_r, outer_r * 2, outer_r * 2))
 
         # Inner dial surface
         dial_r = r * 0.84 if self._shift_lights_enabled else outer_r * 0.98
@@ -429,9 +427,7 @@ class FerrariGauge(QWidget):
 
             if is_major:
                 label_value = rpm_val / self._label_divisor
-                text = (
-                    f"{label_value:g}" if self._label_divisor != 1 else str(rpm_val)
-                )
+                text = f"{label_value:g}" if self._label_divisor != 1 else str(rpm_val)
                 label_r = r * _LABEL_FRAC
                 lx, ly = _point_on_circle(cx, cy, label_r, angle_deg)
                 font_sz = max(7, int(r * 0.075))
@@ -538,9 +534,7 @@ class FerrariGauge(QWidget):
         inner_grad.setColorAt(1.0, QColor("#0E0E0E"))
         painter.setBrush(QBrush(inner_grad))
         painter.setPen(QPen(QColor(255, 255, 255, 18), max(0.5, r * 0.005)))
-        painter.drawEllipse(
-            QRectF(cx - center_r, cy - center_r, center_r * 2, center_r * 2)
-        )
+        painter.drawEllipse(QRectF(cx - center_r, cy - center_r, center_r * 2, center_r * 2))
 
         # --- Speed number ---
         speed_str = str(self._speed)
@@ -581,9 +575,7 @@ class FerrariGauge(QWidget):
         # --- "km/h" unit ---
         painter.setFont(f_unit)
         painter.setPen(QPen(_C_UNIT))
-        painter.drawText(
-            int(cx - uw / 2), int(top_y + gap + unit_h), self._speed_unit_text
-        )
+        painter.drawText(int(cx - uw / 2), int(top_y + gap + unit_h), self._speed_unit_text)
 
         # --- "RPM × 100" label at bottom of the inner circle ---
         rpm_lbl_sz = max(5, int(r * 0.065))

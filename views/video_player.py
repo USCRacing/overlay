@@ -62,17 +62,14 @@ class VideoPlayer(QWidget):
         self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._view.setDragMode(QGraphicsView.DragMode.NoDrag)
-        self._view.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
+        self._view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         layout.addWidget(self._view)
 
         # Transport bar
         controls_bar = QWidget()
         controls_bar.setFixedHeight(44)
         controls_bar.setStyleSheet(
-            f"background-color: {T.BG_SURFACE};"
-            f" border-top: 1px solid {T.BORDER_SUBTLE};"
+            f"background-color: {T.BG_SURFACE}; border-top: 1px solid {T.BORDER_SUBTLE};"
         )
         controls_layout = QHBoxLayout(controls_bar)
         controls_layout.setContentsMargins(10, 0, 10, 0)
@@ -105,9 +102,7 @@ class VideoPlayer(QWidget):
 
         # Time label
         self._time_label = QLabel("00:00 / 00:00")
-        self._time_label.setStyleSheet(
-            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
-        )
+        self._time_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         self._time_label.setFixedWidth(90)
         controls_layout.addWidget(self._time_label)
 
@@ -434,9 +429,7 @@ class VideoPlayer(QWidget):
         if default is None:
             default = DEFAULT_OVERLAY_STYLE
         self._overlay_defaults[key] = default
-        proxy.position_changed.connect(
-            lambda pos, k=key: self._on_overlay_moved(k, pos)
-        )
+        proxy.position_changed.connect(lambda pos, k=key: self._on_overlay_moved(k, pos))
         widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._update_overlay_positions()
 

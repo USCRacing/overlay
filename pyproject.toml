@@ -16,3 +16,10 @@ dependencies = [
 dev = [
     "ruff>=0.15.13",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F"]

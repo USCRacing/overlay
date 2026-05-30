@@ -120,9 +120,7 @@ class InputHud(QWidget):
         highlight = QColor(255, 255, 255, 34)
         painter.setPen(QPen(highlight, 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(
-            rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius
-        )
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
     def _draw_graph(self, painter, rect):
         painter.save()
@@ -151,7 +149,11 @@ class InputHud(QWidget):
         label_color.setAlpha(150)
         painter.setFont(T.font(7, QFont.Weight.DemiBold))
         painter.setPen(QPen(label_color))
-        painter.drawText(rect.adjusted(2, -1, -2, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "INPUT")
+        painter.drawText(
+            rect.adjusted(2, -1, -2, -2),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+            "INPUT",
+        )
 
     def _draw_trace(self, painter, rect, now, value_index, color, center=False):
         path = QPainterPath()
@@ -197,7 +199,10 @@ class InputHud(QWidget):
     def _draw_summary(self, painter, rect):
         divider = QColor(255, 255, 255, 32)
         painter.setPen(QPen(divider, 1))
-        painter.drawLine(QPointF(rect.left() - 6, rect.top() + 4), QPointF(rect.left() - 6, rect.bottom() - 4))
+        painter.drawLine(
+            QPointF(rect.left() - 6, rect.top() + 4),
+            QPointF(rect.left() - 6, rect.bottom() - 4),
+        )
 
         bar_w = 15
         bar_h = rect.height() - 30
@@ -205,9 +210,23 @@ class InputHud(QWidget):
         throttle_x = rect.left() + 8
         brake_x = throttle_x + bar_w + 8
 
-        self._draw_vertical_bar(painter, QRectF(throttle_x, bar_y, bar_w, bar_h), self._throttle, QColor("#3ecf8e"), "T")
-        self._draw_vertical_bar(painter, QRectF(brake_x, bar_y, bar_w, bar_h), self._brake, QColor("#e74c4c"), "B")
-        self._draw_steering_indicator(painter, QRectF(rect.left() + 2, rect.bottom() - 18, rect.width() - 4, 14))
+        self._draw_vertical_bar(
+            painter,
+            QRectF(throttle_x, bar_y, bar_w, bar_h),
+            self._throttle,
+            QColor("#3ecf8e"),
+            "T",
+        )
+        self._draw_vertical_bar(
+            painter,
+            QRectF(brake_x, bar_y, bar_w, bar_h),
+            self._brake,
+            QColor("#e74c4c"),
+            "B",
+        )
+        self._draw_steering_indicator(
+            painter, QRectF(rect.left() + 2, rect.bottom() - 18, rect.width() - 4, 14)
+        )
         self._draw_wheel_anchor(painter, QRectF(rect.right() - 22, rect.top() + 12, 16, 16))
 
     def _draw_vertical_bar(self, painter, rect, value, color, label):
@@ -224,7 +243,11 @@ class InputHud(QWidget):
 
         painter.setFont(T.font(7, QFont.Weight.Bold))
         painter.setPen(QPen(QColor(T.TEXT_PRIMARY)))
-        painter.drawText(rect.adjusted(-4, -11, 4, 0), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, label)
+        painter.drawText(
+            rect.adjusted(-4, -11, 4, 0),
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            label,
+        )
 
     def _draw_steering_indicator(self, painter, rect):
         painter.setPen(Qt.PenStyle.NoPen)

@@ -38,9 +38,7 @@ class ChannelPlot(QWidget):
         # Channel name label strip at the top of each plot
         header = QWidget()
         header.setFixedHeight(20)
-        header.setStyleSheet(
-            f"background-color: {T.BG_SURFACE}; border: none;"
-        )
+        header.setStyleSheet(f"background-color: {T.BG_SURFACE}; border: none;")
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(10, 0, 10, 0)
         header_layout.setSpacing(6)
@@ -54,8 +52,7 @@ class ChannelPlot(QWidget):
 
         self._value_label = QLabel("")
         self._value_label.setStyleSheet(
-            f"color: {T.TEXT_PRIMARY}; font-size: 10px; font-weight: 700;"
-            f" background: transparent;"
+            f"color: {T.TEXT_PRIMARY}; font-size: 10px; font-weight: 700; background: transparent;"
         )
         header_layout.addWidget(self._value_label)
         header_layout.addStretch()
@@ -75,9 +72,7 @@ class ChannelPlot(QWidget):
 
         # Data curve
         color_qc = QColor(*self._color) if isinstance(self._color, tuple) else QColor(self._color)
-        self.data_curve = self.plot_widget.plot(
-            [], [], pen=pg.mkPen(color=color_qc, width=1.5)
-        )
+        self.data_curve = self.plot_widget.plot([], [], pen=pg.mkPen(color=color_qc, width=1.5))
 
         # Playhead line — cyan, matches range slider
         self.position_line = pg.InfiniteLine(
@@ -102,9 +97,7 @@ class ChannelPlot(QWidget):
         self._selection_region.hide()
         self.plot_widget.addItem(self._selection_region)
         self._selection_region.sigRegionChanged.connect(self._on_region_changed)
-        self._selection_region.sigRegionChangeFinished.connect(
-            self._on_region_change_finished
-        )
+        self._selection_region.sigRegionChangeFinished.connect(self._on_region_change_finished)
 
         self.plot_widget.scene().sigMouseClicked.connect(self._on_click)
 
@@ -151,7 +144,9 @@ class ChannelPlot(QWidget):
 
         # Auto-downsampling for performance and clean appearance
         self.data_curve = self.plot_widget.plot(
-            [], [], pen=pg.mkPen(color=QColor(*self._color), width=1.5),
+            [],
+            [],
+            pen=pg.mkPen(color=QColor(*self._color), width=1.5),
         )
         if hasattr(self.data_curve, "setDownsampling"):
             self.data_curve.setDownsampling(auto=True, method="peak")
@@ -229,7 +224,12 @@ class ChannelPlot(QWidget):
         self.position_line.setPos(time)
 
         # Update live value in header
-        if self._channel_data is not None and self._time_array is not None and len(self._time_array) > 0:
+        has_channel_data = (
+            self._channel_data is not None
+            and self._time_array is not None
+            and len(self._time_array) > 0
+        )
+        if has_channel_data:
             idx = np.searchsorted(self._time_array, time)
             idx = min(max(0, idx), len(self._channel_data) - 1)
             val = self._channel_data[idx]
@@ -378,8 +378,6 @@ class ChannelPlot(QWidget):
         start_time, end_time = region[0], region[1]
 
         if self._last_region is not None:
-            old_start, old_end = self._last_region
-            delta = start_time - old_start
             if self._selection_width is not None:
                 end_time = start_time + self._selection_width
 

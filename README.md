@@ -6,8 +6,9 @@ A PyQt6-based desktop application for parsing MoTeC `.ld` telemetry files and ov
 
 - Parse MoTeC LD telemetry files with GPS support
 - Visualize telemetry data with configurable overlays:
-  - **RPM Gauge**: Semicircular tachometer with color-coded zones (blue/green/yellow/red)
+  - **Gauge Overlay**: Combined RPM needle, shift lights, and speed readout
   - **G-G Diagram**: Lateral and longitudinal G-force scatter plot with trail history
+  - **Input HUD**: Throttle, brake, and steering input display
   - **Bar Overlay**: Generic telemetry bar for throttle/brake/any scalar channel
   - **Text Overlay**: Generic telemetry text readout with format options
   - **GPS Track**: Track map showing current position ± 10 seconds
@@ -67,33 +68,40 @@ uv run main.py --config path/to/config.json
 │   ├── channel.py        # Single channel data/interpolation
 │   └── overlay_instance.py # Overlay config/state model
 ├── widgets/
-│   ├── rpm_gauge.py     # Tachometer widget
+│   ├── gauge_overlay.py # Combined RPM/speed gauge overlay
 │   ├── gg_diagram.py    # G-force diagram
 │   ├── bar_overlay.py   # Generic telemetry bar overlay
 │   ├── text_overlay.py  # Generic telemetry text overlay
+│   ├── logo_overlay.py  # Image/logo overlay
+│   ├── input_hud.py     # Throttle/brake/steering input HUD
 │   ├── gps_track.py     # GPS track map
 │   ├── channel_plot.py  # Time-series plot + fixed selection region
 │   ├── multi_channel_plot.py # Linked stack of channel plots
-│   ├── range_slider.py  # Timeline with range handles + playhead
-│   └── overlay_widget.py # Shared overlay behavior
+│   └── range_slider.py  # Timeline with range handles + playhead
 ├── views/
 │   ├── main_window.py   # Main application window
 │   ├── video_player.py  # QMediaPlayer + timeline + overlay scene
 │   ├── settings_panel.py # Overlay settings UI
 │   └── export_dialog.py # Export options/progress dialog
 ├── controllers/
-│   ├── data_controller.py
-│   ├── playback_controller.py
 │   └── export_renderer.py # Offline FFmpeg export renderer
 └── utils/
     ├── math_utils.py
-    └── video_exporter.py
+    └── theme.py
 ```
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.12+
 - PyQt6
 - pyqtgraph
 - numpy
 - FFmpeg (`ffmpeg` and `ffprobe` available in `PATH`)
+
+## Quality Checks
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run python -m py_compile main.py config.py views/main_window.py views/settings_panel.py views/video_player.py controllers/export_renderer.py widgets/*.py models/*.py parsers/*.py utils/*.py
+```

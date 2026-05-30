@@ -61,9 +61,7 @@ def _probe_video(video_path):
 
     width = int(video_stream.get("width") or 0)
     height = int(video_stream.get("height") or 0)
-    fps = _parse_fraction(
-        video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate")
-    )
+    fps = _parse_fraction(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate"))
     if fps <= 0:
         fps = 30.0
 

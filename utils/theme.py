@@ -14,63 +14,63 @@ from PyQt6.QtWidgets import QApplication
 # ---------------------------------------------------------------------------
 
 # Surfaces
-BG_APP       = "#111214"   # window background
-BG_PANEL     = "#18191d"   # panel / card background
-BG_SURFACE   = "#1f2126"   # elevated surface (toolbar, header)
-BG_INPUT     = "#16181c"   # input field background
-BG_HOVER     = "#2a2c33"   # hover state
-BG_ACTIVE    = "#252830"   # pressed / active state
+BG_APP = "#111214"  # window background
+BG_PANEL = "#18191d"  # panel / card background
+BG_SURFACE = "#1f2126"  # elevated surface (toolbar, header)
+BG_INPUT = "#16181c"  # input field background
+BG_HOVER = "#2a2c33"  # hover state
+BG_ACTIVE = "#252830"  # pressed / active state
 
 # Borders
-BORDER_SUBTLE  = "#2a2d35"   # very light dividers
-BORDER_DEFAULT = "#363940"   # normal borders
+BORDER_SUBTLE = "#2a2d35"  # very light dividers
+BORDER_DEFAULT = "#363940"  # normal borders
 
 # Text
-TEXT_PRIMARY   = "#f0f2f5"
+TEXT_PRIMARY = "#f0f2f5"
 TEXT_SECONDARY = "#8b909e"
-TEXT_MUTED     = "#555b6a"
-TEXT_DISABLED  = "#3d4150"
+TEXT_MUTED = "#555b6a"
+TEXT_DISABLED = "#3d4150"
 
 # Accent — orange (primary interactive)
-ACCENT         = "#ff6b35"
-ACCENT_HOVER   = "#ff8555"
-ACCENT_MUTED   = "#4d2510"   # very dark orange for backgrounds
+ACCENT = "#ff6b35"
+ACCENT_HOVER = "#ff8555"
+ACCENT_MUTED = "#4d2510"  # very dark orange for backgrounds
 
 # Data / info accent — cyan (used for playhead, data cursors, links)
-DATA_CYAN      = "#29b6d4"
-DATA_CYAN_DIM  = "#0d3d47"
+DATA_CYAN = "#29b6d4"
+DATA_CYAN_DIM = "#0d3d47"
 
 # Status
-SUCCESS  = "#3ecf8e"
-WARNING  = "#f5a623"
-ERROR    = "#e74c4c"
-INFO     = "#29b6d4"
+SUCCESS = "#3ecf8e"
+WARNING = "#f5a623"
+ERROR = "#e74c4c"
+INFO = "#29b6d4"
 
 # Plot-specific
-PLOT_BG        = "#111214"
-PLOT_GRID      = "#252830"    # major grid lines
-PLOT_GRID_MINOR = "#1a1c22"   # minor / subtle grid
+PLOT_BG = "#111214"
+PLOT_GRID = "#252830"  # major grid lines
+PLOT_GRID_MINOR = "#1a1c22"  # minor / subtle grid
 PLOT_AXIS_TEXT = "#8b909e"
 
 # Channel palette — colors for stacked telemetry channels
 CHANNEL_COLORS = [
-    "#ff6b35",   # orange
-    "#29b6d4",   # cyan
-    "#3ecf8e",   # green
-    "#f5a623",   # amber
-    "#b48eff",   # purple
-    "#f06292",   # pink
-    "#4fc3f7",   # light blue
-    "#aed581",   # lime
-    "#ffd54f",   # yellow
-    "#ff8a65",   # salmon
+    "#ff6b35",  # orange
+    "#29b6d4",  # cyan
+    "#3ecf8e",  # green
+    "#f5a623",  # amber
+    "#b48eff",  # purple
+    "#f06292",  # pink
+    "#4fc3f7",  # light blue
+    "#aed581",  # lime
+    "#ffd54f",  # yellow
+    "#ff8a65",  # salmon
 ]
 
 # RPM zone colors — single gradient band (green → red)
-RPM_ZONE_SAFE   = "#3ecf8e"
-RPM_ZONE_MID    = "#f5a623"
-RPM_ZONE_HIGH   = "#ff6b35"
-RPM_ZONE_LIMIT  = "#e74c4c"
+RPM_ZONE_SAFE = "#3ecf8e"
+RPM_ZONE_MID = "#f5a623"
+RPM_ZONE_HIGH = "#ff6b35"
+RPM_ZONE_LIMIT = "#e74c4c"
 
 # ---------------------------------------------------------------------------
 # Spacing / geometry tokens
@@ -90,18 +90,21 @@ CONTROL_HEIGHT_SM = 24
 CONTROL_HEIGHT_MD = 30
 CONTROL_HEIGHT_LG = 38
 
-PANEL_WIDTH = 300          # right inspector panel minimum width
+PANEL_WIDTH = 300  # right inspector panel minimum width
 TOOLBAR_HEIGHT = 44
 
 # ---------------------------------------------------------------------------
 # Typography helpers
 # ---------------------------------------------------------------------------
 
+
 def font(size: int = 12, weight: QFont.Weight = QFont.Weight.Normal, mono: bool = False) -> QFont:
     """Return a QFont using the platform system sans-serif (or monospace) stack."""
-    families = ["SF Mono", "Menlo", "Consolas", "monospace"] if mono else [
-        "Inter", "SF Pro Display", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"
-    ]
+    families = (
+        ["SF Mono", "Menlo", "Consolas", "monospace"]
+        if mono
+        else ["Inter", "SF Pro Display", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"]
+    )
     f = QFont(families[0])
     f.setFamilies(families)
     f.setPointSize(size)
@@ -129,44 +132,46 @@ def font_mono() -> QFont:
 # Qt Palette
 # ---------------------------------------------------------------------------
 
+
 def build_palette() -> QPalette:
     p = QPalette()
 
-    def _set(role: QPalette.ColorRole, color: str,
-             group: QPalette.ColorGroup = QPalette.ColorGroup.All):
+    def _set(
+        role: QPalette.ColorRole, color: str, group: QPalette.ColorGroup = QPalette.ColorGroup.All
+    ):
         p.setColor(group, role, QColor(color))
 
     R = QPalette.ColorRole
     G = QPalette.ColorGroup
 
-    _set(R.Window,          BG_APP)
-    _set(R.WindowText,      TEXT_PRIMARY)
-    _set(R.Base,            BG_INPUT)
-    _set(R.AlternateBase,   BG_PANEL)
-    _set(R.Text,            TEXT_PRIMARY)
-    _set(R.BrightText,      ACCENT)
-    _set(R.Button,          BG_SURFACE)
-    _set(R.ButtonText,      TEXT_PRIMARY)
-    _set(R.Highlight,       ACCENT)
+    _set(R.Window, BG_APP)
+    _set(R.WindowText, TEXT_PRIMARY)
+    _set(R.Base, BG_INPUT)
+    _set(R.AlternateBase, BG_PANEL)
+    _set(R.Text, TEXT_PRIMARY)
+    _set(R.BrightText, ACCENT)
+    _set(R.Button, BG_SURFACE)
+    _set(R.ButtonText, TEXT_PRIMARY)
+    _set(R.Highlight, ACCENT)
     _set(R.HighlightedText, TEXT_PRIMARY)
-    _set(R.Link,            ACCENT)
-    _set(R.ToolTipBase,     BG_SURFACE)
-    _set(R.ToolTipText,     TEXT_PRIMARY)
+    _set(R.Link, ACCENT)
+    _set(R.ToolTipBase, BG_SURFACE)
+    _set(R.ToolTipText, TEXT_PRIMARY)
 
     # Inactive group
-    _set(R.Window,     BG_APP,          G.Inactive)
-    _set(R.WindowText, TEXT_SECONDARY,  G.Inactive)
-    _set(R.Base,       BG_INPUT,        G.Inactive)
-    _set(R.Text,       TEXT_SECONDARY,  G.Inactive)
-    _set(R.Button,     BG_SURFACE,      G.Inactive)
-    _set(R.ButtonText, TEXT_SECONDARY,  G.Inactive)
+    _set(R.Window, BG_APP, G.Inactive)
+    _set(R.WindowText, TEXT_SECONDARY, G.Inactive)
+    _set(R.Base, BG_INPUT, G.Inactive)
+    _set(R.Text, TEXT_SECONDARY, G.Inactive)
+    _set(R.Button, BG_SURFACE, G.Inactive)
+    _set(R.ButtonText, TEXT_SECONDARY, G.Inactive)
 
     # Disabled group
-    _set(R.Window,     BG_APP,          G.Disabled)
-    _set(R.WindowText, TEXT_DISABLED,   G.Disabled)
-    _set(R.Text,       TEXT_DISABLED,   G.Disabled)
-    _set(R.Button,     BG_PANEL,        G.Disabled)
-    _set(R.ButtonText, TEXT_DISABLED,   G.Disabled)
+    _set(R.Window, BG_APP, G.Disabled)
+    _set(R.WindowText, TEXT_DISABLED, G.Disabled)
+    _set(R.Text, TEXT_DISABLED, G.Disabled)
+    _set(R.Button, BG_PANEL, G.Disabled)
+    _set(R.ButtonText, TEXT_DISABLED, G.Disabled)
 
     return p
 
@@ -174,6 +179,7 @@ def build_palette() -> QPalette:
 # ---------------------------------------------------------------------------
 # Global application QSS
 # ---------------------------------------------------------------------------
+
 
 def global_qss() -> str:
     return f"""
@@ -556,10 +562,12 @@ QFrame[frameShape="5"] {{
 # Pyqtgraph styling — call once at app startup
 # ---------------------------------------------------------------------------
 
+
 def apply_pyqtgraph_theme() -> None:
     """Configure pyqtgraph's global defaults to match the design system."""
     try:
         import pyqtgraph as pg
+
         pg.setConfigOption("background", PLOT_BG)
         pg.setConfigOption("foreground", PLOT_AXIS_TEXT)
         pg.setConfigOption("antialias", True)
@@ -571,6 +579,7 @@ def apply_pyqtgraph_theme() -> None:
 # ---------------------------------------------------------------------------
 # App-level entry point
 # ---------------------------------------------------------------------------
+
 
 def apply_theme(app: QApplication) -> None:
     """Apply the full design system to a QApplication instance."""

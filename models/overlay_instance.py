@@ -3,6 +3,11 @@ from PyQt6.QtGui import QColor
 
 class OverlayInstance:
     def __init__(self, key, overlay_type, title, widget):
+        if overlay_type == "ferrari":
+            overlay_type = "gauge"
+            title = "Gauge Overlay" if title == "Ferrari Gauge" else title
+            key = "gauge" if key == "ferrari" else key
+
         self.key = key
         self.type = overlay_type
         self.title = title
@@ -53,19 +58,19 @@ class OverlayInstance:
         self.gps_speedometer_size = 100
         self.gps_speed_label = "km/h"
 
-        self.ferrari_speed_unit_text = "km/h"
-        self.ferrari_rpm_label_text = "RPM \u00d7 100"
-        self.ferrari_min_rpm = 0
-        self.ferrari_max_rpm = 12000
-        self.ferrari_minor_tick_rpm = 250
-        self.ferrari_major_tick_rpm = 1000
-        self.ferrari_label_divisor = 1000
-        self.ferrari_shift_lights_enabled = True
-        self.ferrari_shift_start_rpm = 7000
-        self.ferrari_shift_end_rpm = 10000
-        self.ferrari_shift_yellow_color = QColor("#F2D86B")
-        self.ferrari_shift_orange_color = QColor("#FF9A3C")
-        self.ferrari_shift_red_color = QColor("#E83030")
+        self.gauge_speed_unit_text = "km/h"
+        self.gauge_rpm_label_text = "RPM \u00d7 100"
+        self.gauge_min_rpm = 0
+        self.gauge_max_rpm = 12000
+        self.gauge_minor_tick_rpm = 250
+        self.gauge_major_tick_rpm = 1000
+        self.gauge_label_divisor = 1000
+        self.gauge_shift_lights_enabled = True
+        self.gauge_shift_start_rpm = 7000
+        self.gauge_shift_end_rpm = 10000
+        self.gauge_shift_yellow_color = QColor("#F2D86B")
+        self.gauge_shift_orange_color = QColor("#FF9A3C")
+        self.gauge_shift_red_color = QColor("#E83030")
 
         self.background_override = False
         self.background_color = QColor(235, 235, 235)

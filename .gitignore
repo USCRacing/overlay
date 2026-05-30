@@ -1,32 +1,45 @@
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
+.venv/
+venv/
+ENV/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build artifacts
 build/
-develop-eggs/
 dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
 .installed.cfg
 *.egg
-.venv/
-venv/
-ENV/
+wheels/
+
+# Local app data and media
+input/
+output/
+exports/
 *.ld
 *.ldx
 *.mp4
 *.avi
 *.mov
+*.mkv
+*.local.json
+config.local.json
+
+# Editor and OS files
 .idea/
 .vscode/
-*.json
 .DS_Store

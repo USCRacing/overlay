@@ -1,6 +1,6 @@
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
-from PyQt6.QtCore import Qt, QRectF
+from PyQt6.QtCore import Qt
 
 import utils.theme as T
 
@@ -57,7 +57,8 @@ class TextOverlay(QWidget):
         painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
         painter.drawRoundedRect(
             self.rect().adjusted(1, 1, -1, -1),
-            T.RADIUS_MD, T.RADIUS_MD,
+            T.RADIUS_MD,
+            T.RADIUS_MD,
         )
 
         # Value text

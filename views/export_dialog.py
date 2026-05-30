@@ -10,10 +10,8 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QFrame,
     QWidget,
-    QSizePolicy,
 )
-from PyQt6.QtCore import pyqtSignal, Qt
-from PyQt6.QtGui import QColor
+from PyQt6.QtCore import pyqtSignal
 
 import utils.theme as T
 
@@ -45,9 +43,7 @@ class ExportDialog(QDialog):
         return line
 
     def _setup_ui(self):
-        self.setStyleSheet(
-            f"QDialog {{ background-color: {T.BG_PANEL}; }}"
-        )
+        self.setStyleSheet(f"QDialog {{ background-color: {T.BG_PANEL}; }}")
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -57,15 +53,13 @@ class ExportDialog(QDialog):
         header = QWidget()
         header.setFixedHeight(48)
         header.setStyleSheet(
-            f"background-color: {T.BG_SURFACE};"
-            f" border-bottom: 1px solid {T.BORDER_SUBTLE};"
+            f"background-color: {T.BG_SURFACE}; border-bottom: 1px solid {T.BORDER_SUBTLE};"
         )
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(20, 0, 20, 0)
         title_label = QLabel("Export Video")
         title_label.setStyleSheet(
-            f"color: {T.TEXT_PRIMARY}; font-size: 14px; font-weight: 600;"
-            f" background: transparent;"
+            f"color: {T.TEXT_PRIMARY}; font-size: 14px; font-weight: 600; background: transparent;"
         )
         header_layout.addWidget(title_label)
         outer.addWidget(header)
@@ -119,9 +113,7 @@ class ExportDialog(QDialog):
         # Progress
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
-        self.status_label.setStyleSheet(
-            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
-        )
+        self.status_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         body_layout.addWidget(self.status_label)
 
         self.progress_bar = QProgressBar()
@@ -138,8 +130,7 @@ class ExportDialog(QDialog):
         footer = QWidget()
         footer.setFixedHeight(54)
         footer.setStyleSheet(
-            f"background-color: {T.BG_SURFACE};"
-            f" border-top: 1px solid {T.BORDER_SUBTLE};"
+            f"background-color: {T.BG_SURFACE}; border-top: 1px solid {T.BORDER_SUBTLE};"
         )
         footer_layout = QHBoxLayout(footer)
         footer_layout.setContentsMargins(20, 0, 20, 0)

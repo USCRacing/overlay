@@ -82,9 +82,7 @@ class GGDiagram(QWidget):
         self._long_g = self._safe_float(long_g)
 
         if timestamp is None:
-            timestamp = (
-                0.0 if self._last_time is None else self._last_time + (1.0 / 30.0)
-            )
+            timestamp = 0.0 if self._last_time is None else self._last_time + (1.0 / 30.0)
         timestamp = self._safe_float(timestamp)
 
         if self._last_time is not None:
@@ -137,9 +135,7 @@ class GGDiagram(QWidget):
 
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(255, 255, 255, 38), 1))
-        painter.drawRoundedRect(
-            rect.adjusted(0.5, 0.5, -0.5, -0.5), T.RADIUS_LG, T.RADIUS_LG
-        )
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), T.RADIUS_LG, T.RADIUS_LG)
 
     def _draw_grid(self, painter, plot_rect):
         center = plot_rect.center()
@@ -241,9 +237,7 @@ class GGDiagram(QWidget):
         if self._tail_seconds <= 0.0 or len(self._trail) < 2:
             return
 
-        current_time = (
-            self._last_time if self._last_time is not None else self._trail[-1][0]
-        )
+        current_time = self._last_time if self._last_time is not None else self._trail[-1][0]
         for previous, current in zip(self._trail, self._trail[1:]):
             age = max(0.0, current_time - current[0])
             fade = max(0.0, min(1.0, 1.0 - (age / self._tail_seconds)))

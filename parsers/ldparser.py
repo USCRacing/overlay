@@ -62,9 +62,7 @@ class ldData(object):
     @property
     def gps_latitude(self):
         if self._gps_lat_channel is None:
-            self._gps_lat_channel = self._find_channel_by_names(
-                GPS_CHANNEL_NAMES["latitude"]
-            )
+            self._gps_lat_channel = self._find_channel_by_names(GPS_CHANNEL_NAMES["latitude"])
         if self._gps_lat_channel is not None:
             return self._gps_lat_channel.data
         return None
@@ -72,9 +70,7 @@ class ldData(object):
     @property
     def gps_longitude(self):
         if self._gps_lon_channel is None:
-            self._gps_lon_channel = self._find_channel_by_names(
-                GPS_CHANNEL_NAMES["longitude"]
-            )
+            self._gps_lon_channel = self._find_channel_by_names(GPS_CHANNEL_NAMES["longitude"])
         if self._gps_lon_channel is not None:
             return self._gps_lon_channel.data
         return None
@@ -178,7 +174,9 @@ class ldData(object):
         return cls(*read_ldfile(f))
 
     def write(self, f):
-        conv_data = lambda c: ((c.data / c.mul) - c.shift) * c.scale / pow(10.0, -c.dec)
+        def conv_data(c):
+            return ((c.data / c.mul) - c.shift) * c.scale / pow(10.0, -c.dec)
+
         with open(f, "wb") as f_:
             self.head.write(f_, len(self.channs))
             f_.seek(self.channs[0].meta_ptr)
@@ -236,9 +234,7 @@ class ldVenue(object):
 
     @classmethod
     def fromfile(cls, f):
-        name, vehicle_ptr = struct.unpack(
-            ldVenue.fmt, f.read(struct.calcsize(ldVenue.fmt))
-        )
+        name, vehicle_ptr = struct.unpack(ldVenue.fmt, f.read(struct.calcsize(ldVenue.fmt)))
         vehicle = None
         if vehicle_ptr > 0:
             f.seek(vehicle_ptr)
@@ -353,13 +349,9 @@ class ldHead(object):
             decode_string, [date, time, driver, vehicleid, venue, short_comment]
         )
         try:
-            _datetime = datetime.datetime.strptime(
-                "%s %s" % (date, time), "%d/%m/%Y %H:%M:%S"
-            )
+            _datetime = datetime.datetime.strptime("%s %s" % (date, time), "%d/%m/%Y %H:%M:%S")
         except ValueError:
-            _datetime = datetime.datetime.strptime(
-                "%s %s" % (date, time), "%d/%m/%Y %H:%M"
-            )
+            _datetime = datetime.datetime.strptime("%s %s" % (date, time), "%d/%m/%Y %H:%M")
         event = None
         if event_ptr > 0:
             f.seek(event_ptr)
@@ -626,7 +618,9 @@ def read_ldfile(f_):
 
 
 if __name__ == "__main__":
-    import sys, os, glob
+    import sys
+    import os
+    import glob
     from itertools import groupby
     import pandas as pd
     import matplotlib.pyplot as plt
@@ -637,11 +631,11 @@ if __name__ == "__main__":
 
     for f in glob.glob("%s/*.ld" % sys.argv[1]):
         print(os.path.basename(f))
-        l = ldData.fromfile(f)
-        print(l.head)
-        print(list(map(str, l)))
+        ld_file = ldData.fromfile(f)
+        print(ld_file.head)
+        print(list(map(str, ld_file)))
         print()
-        for f, g in groupby(l.channs, lambda x: x.freq):
+        for f, g in groupby(ld_file.channs, lambda x: x.freq):
             df = pd.DataFrame({i.name.lower(): i.data for i in g})
             df.plot()
             plt.show()

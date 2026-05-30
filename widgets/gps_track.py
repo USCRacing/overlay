@@ -226,9 +226,7 @@ class GPSTrack(QWidget):
         painter.setBrush(vignette)
         painter.drawRoundedRect(inner, T.RADIUS_MD, T.RADIUS_MD)
 
-        orange_glow = QRadialGradient(
-            QPointF(inner.right(), inner.bottom()), inner.width() * 0.72
-        )
+        orange_glow = QRadialGradient(QPointF(inner.right(), inner.bottom()), inner.width() * 0.72)
         orange_glow.setColorAt(
             0.00, QColor(_C_TRACK_HOT.red(), _C_TRACK_HOT.green(), _C_TRACK_HOT.blue(), 34)
         )
@@ -254,7 +252,8 @@ class GPSTrack(QWidget):
         )
 
     def _draw_track(self, painter, points):
-        glow_pen = QPen(QColor(_C_TRACK_GLOW.red(), _C_TRACK_GLOW.green(), _C_TRACK_GLOW.blue(), 38), 7)
+        glow_color = QColor(_C_TRACK_GLOW.red(), _C_TRACK_GLOW.green(), _C_TRACK_GLOW.blue(), 38)
+        glow_pen = QPen(glow_color, 7)
         glow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         shadow_pen = QPen(QColor(0, 0, 0, 120), 4)
@@ -291,7 +290,10 @@ class GPSTrack(QWidget):
             return
 
         grad = QLinearGradient(active_points[0], active_points[-1])
-        grad.setColorAt(0.00, QColor(_C_TRACK_GLOW.red(), _C_TRACK_GLOW.green(), _C_TRACK_GLOW.blue(), 70))
+        grad.setColorAt(
+            0.00,
+            QColor(_C_TRACK_GLOW.red(), _C_TRACK_GLOW.green(), _C_TRACK_GLOW.blue(), 70),
+        )
         grad.setColorAt(1.00, _C_TRACK_HOT)
 
         pen = QPen(grad, 3)
@@ -357,9 +359,7 @@ class GPSTrack(QWidget):
 
         painter.setPen(QPen(QColor(255, 255, 255, 130), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(
-            badge.adjusted(1, 1, -1, -1), T.RADIUS_MD - 1, T.RADIUS_MD - 1
-        )
+        painter.drawRoundedRect(badge.adjusted(1, 1, -1, -1), T.RADIUS_MD - 1, T.RADIUS_MD - 1)
 
         speed_text = "--" if self._speed is None else f"{int(round(self._speed))}"
         speed_font = QFont(_FONT_FAMILIES)

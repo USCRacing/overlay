@@ -31,7 +31,8 @@
 - Added bar overlay size controls (width/height) in settings (`views/settings_panel.py`).
 - Extended overlay model with bar size override fields (`models/overlay_instance.py`).
 - Updated bar widget to support explicit sizing (`widgets/bar_overlay.py`).
-- Refined visual styling for text/bar/RPM overlays (`widgets/text_overlay.py`, `widgets/bar_overlay.py`, `widgets/rpm_gauge.py`).
+- Replaced the older RPM gauge with the combined gauge overlay (`widgets/gauge_overlay.py`).
+- Refined visual styling for text/bar/gauge overlays (`widgets/text_overlay.py`, `widgets/bar_overlay.py`, `widgets/gauge_overlay.py`).
 - Improved transparency/background behavior in GG and GPS overlays (`widgets/gg_diagram.py`, `widgets/gps_track.py`).
 
 ## Future Work

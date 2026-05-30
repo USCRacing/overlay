@@ -96,9 +96,7 @@ class SettingsPanel(QWidget):
         self._y_slider[1].valueChanged.connect(self._on_position_changed)
 
         self._position_pixels_label = QLabel("0 px, 0 px")
-        self._position_pixels_label.setStyleSheet(
-            f"color: {T.TEXT_MUTED}; font-size: 10px;"
-        )
+        self._position_pixels_label.setStyleSheet(f"color: {T.TEXT_MUTED}; font-size: 10px;")
         layout.addWidget(self._position_pixels_label)
 
         self._scale_slider = self._create_slider("Scale", 10, 200, 100)
@@ -208,9 +206,7 @@ class SettingsPanel(QWidget):
         self._bar_orientation_combo = QComboBox()
         self._bar_orientation_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._bar_orientation_combo.addItems(["vertical", "horizontal"])
-        self._bar_orientation_combo.currentTextChanged.connect(
-            self._on_bar_orientation_changed
-        )
+        self._bar_orientation_combo.currentTextChanged.connect(self._on_bar_orientation_changed)
         bar_layout.addWidget(self._bar_orientation_combo)
         size_row = QHBoxLayout()
         self._bar_width_spin = QSpinBox()
@@ -273,9 +269,7 @@ class SettingsPanel(QWidget):
 
         self._logo_path_label = QLabel("No logo selected")
         self._logo_path_label.setWordWrap(True)
-        self._logo_path_label.setStyleSheet(
-            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
-        )
+        self._logo_path_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         logo_layout.addWidget(self._logo_path_label)
 
         self._logo_select_button = QPushButton("Select Logo")
@@ -312,9 +306,7 @@ class SettingsPanel(QWidget):
 
         steering_range_row = QHBoxLayout()
         steering_range_label = QLabel("Steering Range")
-        steering_range_label.setStyleSheet(
-            f"color: {T.TEXT_SECONDARY}; font-size: 11px;"
-        )
+        steering_range_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         self._input_hud_steering_range_spin = QDoubleSpinBox()
         self._input_hud_steering_range_spin.setRange(1.0, 1800.0)
         self._input_hud_steering_range_spin.setDecimals(0)
@@ -444,13 +436,9 @@ class SettingsPanel(QWidget):
         gps_layout.addLayout(self._gps_arrow_slider[0])
         self._gps_arrow_slider[1].valueChanged.connect(self._on_gps_arrow_changed)
 
-        self._gps_speedometer_slider = self._create_slider(
-            "Speedometer Size", 60, 160, 100
-        )
+        self._gps_speedometer_slider = self._create_slider("Speedometer Size", 60, 160, 100)
         gps_layout.addLayout(self._gps_speedometer_slider[0])
-        self._gps_speedometer_slider[1].valueChanged.connect(
-            self._on_gps_speedometer_size_changed
-        )
+        self._gps_speedometer_slider[1].valueChanged.connect(self._on_gps_speedometer_size_changed)
 
         self._gps_speed_label_input = QLineEdit()
         self._gps_speed_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
@@ -461,131 +449,113 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._gps_section)
         self._gps_section.hide()
 
-        # ---- Ferrari gauge section ---------------------------------
-        self._ferrari_section = QWidget()
-        self._ferrari_section.setStyleSheet("background: transparent;")
-        ferrari_layout = QVBoxLayout(self._ferrari_section)
-        ferrari_layout.setContentsMargins(0, 0, 0, 0)
-        ferrari_layout.setSpacing(8)
-        ferrari_layout.addWidget(self._divider())
-        ferrari_layout.addWidget(self._section_label("Ferrari Gauge"))
+        # ---- Gauge section ---------------------------------
+        self._gauge_section = QWidget()
+        self._gauge_section.setStyleSheet("background: transparent;")
+        gauge_layout = QVBoxLayout(self._gauge_section)
+        gauge_layout.setContentsMargins(0, 0, 0, 0)
+        gauge_layout.setSpacing(8)
+        gauge_layout.addWidget(self._divider())
+        gauge_layout.addWidget(self._section_label("Gauge Overlay"))
 
-        self._ferrari_speed_unit_input = QLineEdit()
-        self._ferrari_speed_unit_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_speed_unit_input.setPlaceholderText("Speed unit")
-        self._ferrari_speed_unit_input.textChanged.connect(
-            self._on_ferrari_text_changed
-        )
-        ferrari_layout.addWidget(self._ferrari_speed_unit_input)
+        self._gauge_speed_unit_input = QLineEdit()
+        self._gauge_speed_unit_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_speed_unit_input.setPlaceholderText("Speed unit")
+        self._gauge_speed_unit_input.textChanged.connect(self._on_gauge_text_changed)
+        gauge_layout.addWidget(self._gauge_speed_unit_input)
 
-        self._ferrari_rpm_label_input = QLineEdit()
-        self._ferrari_rpm_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_rpm_label_input.setPlaceholderText("RPM label")
-        self._ferrari_rpm_label_input.textChanged.connect(self._on_ferrari_text_changed)
-        ferrari_layout.addWidget(self._ferrari_rpm_label_input)
+        self._gauge_rpm_label_input = QLineEdit()
+        self._gauge_rpm_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_rpm_label_input.setPlaceholderText("RPM label")
+        self._gauge_rpm_label_input.textChanged.connect(self._on_gauge_text_changed)
+        gauge_layout.addWidget(self._gauge_rpm_label_input)
 
         gauge_range_row = QHBoxLayout()
-        self._ferrari_min_rpm_spin = QSpinBox()
-        self._ferrari_min_rpm_spin.setRange(0, 30000)
-        self._ferrari_min_rpm_spin.setSingleStep(100)
-        self._ferrari_min_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_min_rpm_spin.valueChanged.connect(
-            self._on_ferrari_rpm_range_changed
-        )
-        self._ferrari_max_rpm_spin = QSpinBox()
-        self._ferrari_max_rpm_spin.setRange(100, 30000)
-        self._ferrari_max_rpm_spin.setSingleStep(100)
-        self._ferrari_max_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_max_rpm_spin.valueChanged.connect(
-            self._on_ferrari_rpm_range_changed
-        )
+        self._gauge_min_rpm_spin = QSpinBox()
+        self._gauge_min_rpm_spin.setRange(0, 30000)
+        self._gauge_min_rpm_spin.setSingleStep(100)
+        self._gauge_min_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_min_rpm_spin.valueChanged.connect(self._on_gauge_rpm_range_changed)
+        self._gauge_max_rpm_spin = QSpinBox()
+        self._gauge_max_rpm_spin.setRange(100, 30000)
+        self._gauge_max_rpm_spin.setSingleStep(100)
+        self._gauge_max_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_max_rpm_spin.valueChanged.connect(self._on_gauge_rpm_range_changed)
         gauge_range_row.addWidget(QLabel("Gauge Min"))
-        gauge_range_row.addWidget(self._ferrari_min_rpm_spin)
+        gauge_range_row.addWidget(self._gauge_min_rpm_spin)
         gauge_range_row.addWidget(QLabel("Max"))
-        gauge_range_row.addWidget(self._ferrari_max_rpm_spin)
-        ferrari_layout.addLayout(gauge_range_row)
+        gauge_range_row.addWidget(self._gauge_max_rpm_spin)
+        gauge_layout.addLayout(gauge_range_row)
 
         tick_row = QHBoxLayout()
-        self._ferrari_minor_tick_spin = QSpinBox()
-        self._ferrari_minor_tick_spin.setRange(1, 10000)
-        self._ferrari_minor_tick_spin.setSingleStep(50)
-        self._ferrari_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_minor_tick_spin.valueChanged.connect(
-            self._on_ferrari_tick_steps_changed
-        )
-        self._ferrari_major_tick_spin = QSpinBox()
-        self._ferrari_major_tick_spin.setRange(1, 30000)
-        self._ferrari_major_tick_spin.setSingleStep(100)
-        self._ferrari_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_major_tick_spin.valueChanged.connect(
-            self._on_ferrari_tick_steps_changed
-        )
+        self._gauge_minor_tick_spin = QSpinBox()
+        self._gauge_minor_tick_spin.setRange(1, 10000)
+        self._gauge_minor_tick_spin.setSingleStep(50)
+        self._gauge_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_minor_tick_spin.valueChanged.connect(self._on_gauge_tick_steps_changed)
+        self._gauge_major_tick_spin = QSpinBox()
+        self._gauge_major_tick_spin.setRange(1, 30000)
+        self._gauge_major_tick_spin.setSingleStep(100)
+        self._gauge_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_major_tick_spin.valueChanged.connect(self._on_gauge_tick_steps_changed)
         tick_row.addWidget(QLabel("Minor"))
-        tick_row.addWidget(self._ferrari_minor_tick_spin)
+        tick_row.addWidget(self._gauge_minor_tick_spin)
         tick_row.addWidget(QLabel("Major"))
-        tick_row.addWidget(self._ferrari_major_tick_spin)
-        ferrari_layout.addLayout(tick_row)
+        tick_row.addWidget(self._gauge_major_tick_spin)
+        gauge_layout.addLayout(tick_row)
 
-        self._ferrari_label_divisor_spin = QSpinBox()
-        self._ferrari_label_divisor_spin.setRange(1, 100000)
-        self._ferrari_label_divisor_spin.setSingleStep(100)
-        self._ferrari_label_divisor_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_label_divisor_spin.setPrefix("Label Divisor ")
-        self._ferrari_label_divisor_spin.valueChanged.connect(
-            self._on_ferrari_label_divisor_changed
-        )
-        ferrari_layout.addWidget(self._ferrari_label_divisor_spin)
+        self._gauge_label_divisor_spin = QSpinBox()
+        self._gauge_label_divisor_spin.setRange(1, 100000)
+        self._gauge_label_divisor_spin.setSingleStep(100)
+        self._gauge_label_divisor_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_label_divisor_spin.setPrefix("Label Divisor ")
+        self._gauge_label_divisor_spin.valueChanged.connect(self._on_gauge_label_divisor_changed)
+        gauge_layout.addWidget(self._gauge_label_divisor_spin)
 
-        self._ferrari_shift_checkbox = QCheckBox("Show shift lights")
-        self._ferrari_shift_checkbox.stateChanged.connect(
-            self._on_ferrari_shift_enabled_changed
-        )
-        ferrari_layout.addWidget(self._ferrari_shift_checkbox)
+        self._gauge_shift_checkbox = QCheckBox("Show shift lights")
+        self._gauge_shift_checkbox.stateChanged.connect(self._on_gauge_shift_enabled_changed)
+        gauge_layout.addWidget(self._gauge_shift_checkbox)
 
         shift_range_row = QHBoxLayout()
-        self._ferrari_shift_start_spin = QSpinBox()
-        self._ferrari_shift_start_spin.setRange(0, 30000)
-        self._ferrari_shift_start_spin.setSingleStep(100)
-        self._ferrari_shift_start_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_shift_start_spin.valueChanged.connect(
-            self._on_ferrari_shift_range_changed
-        )
-        self._ferrari_shift_end_spin = QSpinBox()
-        self._ferrari_shift_end_spin.setRange(0, 30000)
-        self._ferrari_shift_end_spin.setSingleStep(100)
-        self._ferrari_shift_end_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_shift_end_spin.valueChanged.connect(
-            self._on_ferrari_shift_range_changed
-        )
+        self._gauge_shift_start_spin = QSpinBox()
+        self._gauge_shift_start_spin.setRange(0, 30000)
+        self._gauge_shift_start_spin.setSingleStep(100)
+        self._gauge_shift_start_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_shift_start_spin.valueChanged.connect(self._on_gauge_shift_range_changed)
+        self._gauge_shift_end_spin = QSpinBox()
+        self._gauge_shift_end_spin.setRange(0, 30000)
+        self._gauge_shift_end_spin.setSingleStep(100)
+        self._gauge_shift_end_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_shift_end_spin.valueChanged.connect(self._on_gauge_shift_range_changed)
         shift_range_row.addWidget(QLabel("Start"))
-        shift_range_row.addWidget(self._ferrari_shift_start_spin)
+        shift_range_row.addWidget(self._gauge_shift_start_spin)
         shift_range_row.addWidget(QLabel("End"))
-        shift_range_row.addWidget(self._ferrari_shift_end_spin)
-        ferrari_layout.addLayout(shift_range_row)
+        shift_range_row.addWidget(self._gauge_shift_end_spin)
+        gauge_layout.addLayout(shift_range_row)
 
-        self._ferrari_shift_yellow_button = QPushButton("Pick Yellow Color")
-        self._ferrari_shift_yellow_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_shift_yellow_button.clicked.connect(
-            lambda: self._on_ferrari_shift_color_clicked("yellow")
+        self._gauge_shift_yellow_button = QPushButton("Pick Yellow Color")
+        self._gauge_shift_yellow_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_shift_yellow_button.clicked.connect(
+            lambda: self._on_gauge_shift_color_clicked("yellow")
         )
-        ferrari_layout.addWidget(self._ferrari_shift_yellow_button)
+        gauge_layout.addWidget(self._gauge_shift_yellow_button)
 
-        self._ferrari_shift_orange_button = QPushButton("Pick Orange Color")
-        self._ferrari_shift_orange_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_shift_orange_button.clicked.connect(
-            lambda: self._on_ferrari_shift_color_clicked("orange")
+        self._gauge_shift_orange_button = QPushButton("Pick Orange Color")
+        self._gauge_shift_orange_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_shift_orange_button.clicked.connect(
+            lambda: self._on_gauge_shift_color_clicked("orange")
         )
-        ferrari_layout.addWidget(self._ferrari_shift_orange_button)
+        gauge_layout.addWidget(self._gauge_shift_orange_button)
 
-        self._ferrari_shift_red_button = QPushButton("Pick Red Color")
-        self._ferrari_shift_red_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._ferrari_shift_red_button.clicked.connect(
-            lambda: self._on_ferrari_shift_color_clicked("red")
+        self._gauge_shift_red_button = QPushButton("Pick Red Color")
+        self._gauge_shift_red_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._gauge_shift_red_button.clicked.connect(
+            lambda: self._on_gauge_shift_color_clicked("red")
         )
-        ferrari_layout.addWidget(self._ferrari_shift_red_button)
+        gauge_layout.addWidget(self._gauge_shift_red_button)
 
-        layout.addWidget(self._ferrari_section)
-        self._ferrari_section.hide()
+        layout.addWidget(self._gauge_section)
+        self._gauge_section.hide()
 
         layout.addStretch()
 
@@ -611,9 +581,7 @@ class SettingsPanel(QWidget):
         lbl_name = QLabel(label_text)
         lbl_name.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         lbl_val = QLabel(format_value(default_val))
-        lbl_val.setStyleSheet(
-            f"color: {T.TEXT_PRIMARY}; font-size: 11px; font-weight: 600;"
-        )
+        lbl_val.setStyleSheet(f"color: {T.TEXT_PRIMARY}; font-size: 11px; font-weight: 600;")
         header_row.addWidget(lbl_name)
         header_row.addStretch()
         header_row.addWidget(lbl_val)
@@ -627,12 +595,8 @@ class SettingsPanel(QWidget):
         slider.setRange(min_val, max_val)
         slider.setValue(default_val)
         slider.setFixedHeight(18)
-        slider.valueChanged.connect(
-            lambda v: lbl_val.setText(format_value(v))
-        )
-        slider.valueChanged.connect(
-            lambda v: label.setText(f"{label_text}: {format_value(v)}")
-        )
+        slider.valueChanged.connect(lambda v: lbl_val.setText(format_value(v)))
+        slider.valueChanged.connect(lambda v: label.setText(f"{label_text}: {format_value(v)}"))
         container.addWidget(slider)
 
         return container, slider, label
@@ -690,12 +654,8 @@ class SettingsPanel(QWidget):
     def _on_bg_override_changed(self, state):
         if self._overlay and not self._updating_ui:
             self._overlay.set_background_override(state == Qt.CheckState.Checked.value)
-            self._bg_opacity_slider[1].setValue(
-                int(self._overlay.background_opacity * 100)
-            )
-            self._update_color_button(
-                self._bg_color_button, self._overlay.background_color
-            )
+            self._bg_opacity_slider[1].setValue(int(self._overlay.background_opacity * 100))
+            self._update_color_button(self._bg_color_button, self._overlay.background_color)
             self.overlay_updated.emit()
 
     def _on_bg_color_clicked(self):
@@ -726,9 +686,7 @@ class SettingsPanel(QWidget):
     def _on_text_color_clicked(self):
         if not self._overlay:
             return
-        color = QColorDialog.getColor(
-            self._overlay.text_color, self, "Select Text Color"
-        )
+        color = QColorDialog.getColor(self._overlay.text_color, self, "Select Text Color")
         if color.isValid():
             self._overlay.set_text_color(color)
             self._update_color_button(self._text_color_button, color)
@@ -743,9 +701,7 @@ class SettingsPanel(QWidget):
 
     def _on_bar_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_bar_range(
-                self._bar_min_spin.value(), self._bar_max_spin.value()
-            )
+            self._overlay.set_bar_range(self._bar_min_spin.value(), self._bar_max_spin.value())
             self.overlay_updated.emit()
 
     def _on_bar_label_changed(self, text):
@@ -755,9 +711,7 @@ class SettingsPanel(QWidget):
 
     def _on_bar_size_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_bar_size(
-                self._bar_width_spin.value(), self._bar_height_spin.value()
-            )
+            self._overlay.set_bar_size(self._bar_width_spin.value(), self._bar_height_spin.value())
             self.overlay_updated.emit()
 
     def _on_bar_value_format_changed(self, text):
@@ -869,73 +823,67 @@ class SettingsPanel(QWidget):
             self._overlay.set_gps_speed_label(text)
             self.overlay_updated.emit()
 
-    def _on_ferrari_text_changed(self):
+    def _on_gauge_text_changed(self):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_ferrari_speed_unit_text(
-                self._ferrari_speed_unit_input.text()
-            )
-            self._overlay.set_ferrari_rpm_label_text(
-                self._ferrari_rpm_label_input.text()
-            )
+            self._overlay.set_gauge_speed_unit_text(self._gauge_speed_unit_input.text())
+            self._overlay.set_gauge_rpm_label_text(self._gauge_rpm_label_input.text())
             self.overlay_updated.emit()
 
-    def _on_ferrari_rpm_range_changed(self, _value):
+    def _on_gauge_rpm_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            min_rpm = self._ferrari_min_rpm_spin.value()
-            max_rpm = self._ferrari_max_rpm_spin.value()
+            min_rpm = self._gauge_min_rpm_spin.value()
+            max_rpm = self._gauge_max_rpm_spin.value()
             if max_rpm <= min_rpm:
                 max_rpm = min_rpm + 100
-                self._ferrari_max_rpm_spin.blockSignals(True)
-                self._ferrari_max_rpm_spin.setValue(max_rpm)
-                self._ferrari_max_rpm_spin.blockSignals(False)
-            self._overlay.set_ferrari_rpm_range(min_rpm, max_rpm)
+                self._gauge_max_rpm_spin.blockSignals(True)
+                self._gauge_max_rpm_spin.setValue(max_rpm)
+                self._gauge_max_rpm_spin.blockSignals(False)
+            self._overlay.set_gauge_rpm_range(min_rpm, max_rpm)
             self.overlay_updated.emit()
 
-    def _on_ferrari_tick_steps_changed(self, _value):
+    def _on_gauge_tick_steps_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            minor = self._ferrari_minor_tick_spin.value()
-            major = self._ferrari_major_tick_spin.value()
+            minor = self._gauge_minor_tick_spin.value()
+            major = self._gauge_major_tick_spin.value()
             if major < minor:
                 major = minor
-                self._ferrari_major_tick_spin.blockSignals(True)
-                self._ferrari_major_tick_spin.setValue(major)
-                self._ferrari_major_tick_spin.blockSignals(False)
-            self._overlay.set_ferrari_tick_steps(minor, major)
+                self._gauge_major_tick_spin.blockSignals(True)
+                self._gauge_major_tick_spin.setValue(major)
+                self._gauge_major_tick_spin.blockSignals(False)
+            self._overlay.set_gauge_tick_steps(minor, major)
             self.overlay_updated.emit()
 
-    def _on_ferrari_label_divisor_changed(self, value):
+    def _on_gauge_label_divisor_changed(self, value):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_ferrari_label_divisor(value)
+            self._overlay.set_gauge_label_divisor(value)
             self.overlay_updated.emit()
 
-    def _on_ferrari_shift_enabled_changed(self, state):
+    def _on_gauge_shift_enabled_changed(self, state):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_ferrari_shift_lights_enabled(
-                state == Qt.CheckState.Checked.value
-            )
+            self._overlay.set_gauge_shift_lights_enabled(state == Qt.CheckState.Checked.value)
             self.overlay_updated.emit()
 
-    def _on_ferrari_shift_range_changed(self, _value):
+    def _on_gauge_shift_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            start = self._ferrari_shift_start_spin.value()
-            end = self._ferrari_shift_end_spin.value()
+            start = self._gauge_shift_start_spin.value()
+            end = self._gauge_shift_end_spin.value()
             if end <= start:
                 end = start + 100
-                self._ferrari_shift_end_spin.blockSignals(True)
-                self._ferrari_shift_end_spin.setValue(end)
-                self._ferrari_shift_end_spin.blockSignals(False)
-            self._overlay.set_ferrari_shift_range(start, end)
+                self._gauge_shift_end_spin.blockSignals(True)
+                self._gauge_shift_end_spin.setValue(end)
+                self._gauge_shift_end_spin.blockSignals(False)
+            self._overlay.set_gauge_shift_range(start, end)
             self.overlay_updated.emit()
 
-    def _on_ferrari_shift_color_clicked(self, role):
+    def _on_gauge_shift_color_clicked(self, role):
         if not self._overlay:
             return
-        attr = f"ferrari_shift_{role}_color"
+        attr = f"gauge_shift_{role}_color"
         current = getattr(self._overlay, attr, QColor("#ffffff"))
         color = QColorDialog.getColor(current, self, f"Select {role.title()} Color")
         if color.isValid():
-            self._overlay.set_ferrari_shift_color(role, color)
-            button = getattr(self, f"_ferrari_shift_{role}_button")
+            self._overlay.set_gauge_shift_color(role, color)
+            button = getattr(self, f"_gauge_shift_{role}_button")
             self._update_color_button(button, color)
             self.overlay_updated.emit()
 
@@ -961,12 +909,8 @@ class SettingsPanel(QWidget):
                 pos = getattr(overlay, "position", (0, 0))
                 self._x_slider[1].setValue(int(pos[0] * 100))
                 self._y_slider[1].setValue(int(pos[1] * 100))
-                self._scale_slider[1].setValue(
-                    int(getattr(overlay, "scale", 1.0) * 100)
-                )
-                self._opacity_slider[1].setValue(
-                    int(getattr(overlay, "opacity", 1.0) * 100)
-                )
+                self._scale_slider[1].setValue(int(getattr(overlay, "scale", 1.0) * 100))
+                self._opacity_slider[1].setValue(int(getattr(overlay, "opacity", 1.0) * 100))
                 self._update_position_pixels()
 
                 self._bg_override_checkbox.setChecked(
@@ -979,7 +923,7 @@ class SettingsPanel(QWidget):
                 )
 
                 overlay_type = getattr(overlay, "overlay_type", "")
-                is_ferrari = overlay_type == "ferrari"
+                is_gauge = overlay_type == "gauge"
                 is_input_hud = overlay_type == "input_hud"
                 self._text_section.setVisible(overlay_type == "text")
                 self._bar_section.setVisible(overlay_type == "bar")
@@ -987,10 +931,10 @@ class SettingsPanel(QWidget):
                 self._input_hud_section.setVisible(is_input_hud)
                 self._gg_section.setVisible(overlay_type == "gg")
                 self._gps_section.setVisible(overlay_type == "gps")
-                self._ferrari_section.setVisible(is_ferrari)
+                self._gauge_section.setVisible(is_gauge)
                 for widget in self._background_widgets:
-                    widget.setVisible(not is_ferrari)
-                self._set_layout_visible(self._bg_opacity_slider[0], not is_ferrari)
+                    widget.setVisible(not is_gauge)
+                self._set_layout_visible(self._bg_opacity_slider[0], not is_gauge)
                 self._channel_section_label.setVisible(overlay_type != "logo")
 
                 if overlay_type == "gg":
@@ -1043,25 +987,17 @@ class SettingsPanel(QWidget):
                 if idx >= 0:
                     self._channel_combo.setCurrentIndex(idx)
 
-                idx_x = self._channel_x_combo.findText(
-                    channel_x if channel_x else "None"
-                )
+                idx_x = self._channel_x_combo.findText(channel_x if channel_x else "None")
                 if idx_x >= 0:
                     self._channel_x_combo.setCurrentIndex(idx_x)
 
-                idx_y = self._channel_y_combo.findText(
-                    channel_y if channel_y else "None"
-                )
+                idx_y = self._channel_y_combo.findText(channel_y if channel_y else "None")
                 if idx_y >= 0:
                     self._channel_y_combo.setCurrentIndex(idx_y)
 
                 if overlay_type == "text":
-                    self._text_format_input.setText(
-                        getattr(overlay, "text_format", "{value}")
-                    )
-                    self._text_size_slider[1].setValue(
-                        getattr(overlay, "text_size", 18)
-                    )
+                    self._text_format_input.setText(getattr(overlay, "text_format", "{value}"))
+                    self._text_size_slider[1].setValue(getattr(overlay, "text_size", 18))
                     self._update_color_button(
                         self._text_color_button,
                         getattr(overlay, "text_color", QColor("#ffffff")),
@@ -1089,13 +1025,9 @@ class SettingsPanel(QWidget):
 
                 if overlay_type == "logo":
                     logo_path = getattr(overlay, "logo_path", "")
-                    self._logo_path_label.setText(
-                        logo_path if logo_path else "No logo selected"
-                    )
+                    self._logo_path_label.setText(logo_path if logo_path else "No logo selected")
                     self._logo_width_spin.setValue(getattr(overlay, "logo_width", 180))
-                    self._logo_height_spin.setValue(
-                        getattr(overlay, "logo_height", 100)
-                    )
+                    self._logo_height_spin.setValue(getattr(overlay, "logo_height", 100))
 
                 if is_input_hud:
                     self._input_hud_steering_range_spin.setValue(
@@ -1107,96 +1039,72 @@ class SettingsPanel(QWidget):
                     self._gg_max_slider[1].setValue(int(gg_max * 10))
                     self._gg_max_slider[2].setText(f"G Scale: {gg_max:.1f}")
                     self._sync_gg_tick_limits(gg_max)
-                    self._gg_major_tick_spin.setValue(
-                        getattr(overlay, "gg_major_tick", 1.0)
-                    )
-                    self._gg_minor_tick_spin.setValue(
-                        getattr(overlay, "gg_minor_tick", 0.5)
-                    )
-                    self._gg_tail_spin.setValue(
-                        getattr(overlay, "gg_tail_seconds", 3.0)
-                    )
-                    self._gg_x_transform_input.setText(
-                        getattr(overlay, "gg_x_transform", "x")
-                    )
-                    self._gg_y_transform_input.setText(
-                        getattr(overlay, "gg_y_transform", "x")
-                    )
-                    self._gg_axis_checkbox.setChecked(
-                        getattr(overlay, "gg_show_axes", True)
-                    )
+                    self._gg_major_tick_spin.setValue(getattr(overlay, "gg_major_tick", 1.0))
+                    self._gg_minor_tick_spin.setValue(getattr(overlay, "gg_minor_tick", 0.5))
+                    self._gg_tail_spin.setValue(getattr(overlay, "gg_tail_seconds", 3.0))
+                    self._gg_x_transform_input.setText(getattr(overlay, "gg_x_transform", "x"))
+                    self._gg_y_transform_input.setText(getattr(overlay, "gg_y_transform", "x"))
+                    self._gg_axis_checkbox.setChecked(getattr(overlay, "gg_show_axes", True))
                     self._gg_x_title_input.setText(getattr(overlay, "gg_x_title", ""))
                     self._gg_y_title_input.setText(getattr(overlay, "gg_y_title", ""))
 
                 if overlay_type == "gps":
-                    self._gps_before_spin.setValue(
-                        getattr(overlay, "gps_window_before", 10.0)
-                    )
-                    self._gps_after_spin.setValue(
-                        getattr(overlay, "gps_window_after", 10.0)
-                    )
-                    self._gps_arrow_slider[1].setValue(
-                        getattr(overlay, "gps_arrow_size", 70)
-                    )
+                    self._gps_before_spin.setValue(getattr(overlay, "gps_window_before", 10.0))
+                    self._gps_after_spin.setValue(getattr(overlay, "gps_window_after", 10.0))
+                    self._gps_arrow_slider[1].setValue(getattr(overlay, "gps_arrow_size", 70))
                     self._gps_speedometer_slider[1].setValue(
                         getattr(overlay, "gps_speedometer_size", 100)
                     )
-                    self._gps_speed_label_input.setText(
-                        getattr(overlay, "gps_speed_label", "km/h")
-                    )
+                    self._gps_speed_label_input.setText(getattr(overlay, "gps_speed_label", "km/h"))
 
-                if overlay_type == "ferrari":
-                    self._ferrari_speed_unit_input.setText(
-                        getattr(overlay, "ferrari_speed_unit_text", "km/h")
+                if overlay_type == "gauge":
+                    self._gauge_speed_unit_input.setText(
+                        getattr(overlay, "gauge_speed_unit_text", "km/h")
                     )
-                    self._ferrari_rpm_label_input.setText(
-                        getattr(overlay, "ferrari_rpm_label_text", "RPM \u00d7 100")
+                    self._gauge_rpm_label_input.setText(
+                        getattr(overlay, "gauge_rpm_label_text", "RPM \u00d7 100")
                     )
-                    self._ferrari_min_rpm_spin.setValue(
-                        getattr(overlay, "ferrari_min_rpm", 0)
+                    self._gauge_min_rpm_spin.setValue(getattr(overlay, "gauge_min_rpm", 0))
+                    self._gauge_max_rpm_spin.setValue(getattr(overlay, "gauge_max_rpm", 12000))
+                    self._gauge_minor_tick_spin.setValue(
+                        getattr(overlay, "gauge_minor_tick_rpm", 250)
                     )
-                    self._ferrari_max_rpm_spin.setValue(
-                        getattr(overlay, "ferrari_max_rpm", 12000)
+                    self._gauge_major_tick_spin.setValue(
+                        getattr(overlay, "gauge_major_tick_rpm", 1000)
                     )
-                    self._ferrari_minor_tick_spin.setValue(
-                        getattr(overlay, "ferrari_minor_tick_rpm", 250)
+                    self._gauge_label_divisor_spin.setValue(
+                        getattr(overlay, "gauge_label_divisor", 1000)
                     )
-                    self._ferrari_major_tick_spin.setValue(
-                        getattr(overlay, "ferrari_major_tick_rpm", 1000)
+                    self._gauge_shift_checkbox.setChecked(
+                        getattr(overlay, "gauge_shift_lights_enabled", True)
                     )
-                    self._ferrari_label_divisor_spin.setValue(
-                        getattr(overlay, "ferrari_label_divisor", 1000)
+                    self._gauge_shift_start_spin.setValue(
+                        getattr(overlay, "gauge_shift_start_rpm", 7000)
                     )
-                    self._ferrari_shift_checkbox.setChecked(
-                        getattr(overlay, "ferrari_shift_lights_enabled", True)
-                    )
-                    self._ferrari_shift_start_spin.setValue(
-                        getattr(overlay, "ferrari_shift_start_rpm", 7000)
-                    )
-                    self._ferrari_shift_end_spin.setValue(
-                        getattr(overlay, "ferrari_shift_end_rpm", 10000)
+                    self._gauge_shift_end_spin.setValue(
+                        getattr(overlay, "gauge_shift_end_rpm", 10000)
                     )
                     self._update_color_button(
-                        self._ferrari_shift_yellow_button,
+                        self._gauge_shift_yellow_button,
                         getattr(
                             overlay,
-                            "ferrari_shift_yellow_color",
+                            "gauge_shift_yellow_color",
                             QColor("#F2D86B"),
                         ),
                     )
                     self._update_color_button(
-                        self._ferrari_shift_orange_button,
+                        self._gauge_shift_orange_button,
                         getattr(
                             overlay,
-                            "ferrari_shift_orange_color",
+                            "gauge_shift_orange_color",
                             QColor("#FF9A3C"),
                         ),
                     )
                     self._update_color_button(
-                        self._ferrari_shift_red_button,
+                        self._gauge_shift_red_button,
                         getattr(
                             overlay,
-                            "ferrari_shift_red_color",
+                            "gauge_shift_red_color",
                             QColor("#E83030"),
                         ),
                     )
@@ -1207,7 +1115,7 @@ class SettingsPanel(QWidget):
                 self._input_hud_section.hide()
                 self._gg_section.hide()
                 self._gps_section.hide()
-                self._ferrari_section.hide()
+                self._gauge_section.hide()
                 for widget in self._background_widgets:
                     widget.show()
                 self._set_layout_visible(self._bg_opacity_slider[0], True)
@@ -1260,9 +1168,7 @@ class SettingsPanel(QWidget):
             return
         pos = getattr(self._overlay, "position_pixels", None)
         if pos:
-            self._position_pixels_label.setText(
-                f"Position: {int(pos[0])} px, {int(pos[1])} px"
-            )
+            self._position_pixels_label.setText(f"Position: {int(pos[0])} px, {int(pos[1])} px")
 
     def refresh_position(self):
         self._update_position_pixels()

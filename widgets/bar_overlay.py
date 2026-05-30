@@ -54,7 +54,7 @@ class BarOverlay(QWidget):
             self.update()
 
     def set_size(self, width, height):
-        width  = max(40, int(width))
+        width = max(40, int(width))
         height = max(30, int(height))
         self._custom_size = True
         self.setFixedSize(width, height)
@@ -85,9 +85,9 @@ class BarOverlay(QWidget):
     def _normalized_value(self) -> float:
         if self._max_value == self._min_value:
             return 0.0
-        return max(0.0, min(1.0,
-            (self._value - self._min_value) / (self._max_value - self._min_value)
-        ))
+        return max(
+            0.0, min(1.0, (self._value - self._min_value) / (self._max_value - self._min_value))
+        )
 
     def _format_value(self) -> str:
         try:
@@ -110,7 +110,8 @@ class BarOverlay(QWidget):
         painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
         painter.drawRoundedRect(
             self.rect().adjusted(1, 1, -1, -1),
-            T.RADIUS_MD, T.RADIUS_MD,
+            T.RADIUS_MD,
+            T.RADIUS_MD,
         )
 
         pad_x = 8
@@ -135,11 +136,11 @@ class BarOverlay(QWidget):
         ratio = self._normalized_value()
 
         if self._orientation == "vertical":
-            track_w  = max(12, w - 2 * pad_x)
-            track_x  = pad_x
-            track_y  = pad_y + label_h
-            track_h  = h - track_y - pad_y
-            track_r  = T.RADIUS_SM + 1
+            track_w = max(12, w - 2 * pad_x)
+            track_x = pad_x
+            track_y = pad_y + label_h
+            track_h = h - track_y - pad_y
+            track_r = T.RADIUS_SM + 1
             track_rect = QRectF(track_x, track_y, track_w, track_h)
 
             # Track
@@ -150,9 +151,7 @@ class BarOverlay(QWidget):
             # Fill (from bottom)
             fill_h = max(0.0, track_h * ratio)
             if fill_h > 0.5:
-                fill_rect = QRectF(
-                    track_x, track_y + track_h - fill_h, track_w, fill_h
-                )
+                fill_rect = QRectF(track_x, track_y + track_h - fill_h, track_w, fill_h)
                 painter.setBrush(QBrush(self._bar_color))
                 painter.drawRoundedRect(fill_rect, track_r, track_r)
 
@@ -171,10 +170,10 @@ class BarOverlay(QWidget):
 
         else:  # horizontal
             track_h2 = 14
-            track_x  = pad_x
-            track_y  = (h - track_h2) // 2 + label_h // 2
+            track_x = pad_x
+            track_y = (h - track_h2) // 2 + label_h // 2
             track_w2 = w - 2 * pad_x
-            track_r  = track_h2 // 2
+            track_r = track_h2 // 2
             track_rect = QRectF(track_x, track_y, track_w2, track_h2)
 
             # Track

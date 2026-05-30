@@ -33,13 +33,9 @@ class MultiChannelPlot(QWidget):
 
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll_area.setStyleSheet(
-            f"QScrollArea {{ background: {T.PLOT_BG}; border: none; }}"
-        )
+        self.scroll_area.setStyleSheet(f"QScrollArea {{ background: {T.PLOT_BG}; border: none; }}")
 
         self.scroll_content = QWidget()
         self.scroll_content.setStyleSheet(f"background: {T.PLOT_BG};")
@@ -158,9 +154,7 @@ class MultiChannelPlot(QWidget):
 
             if data is not None and len(data) > 0:
                 if time_array is not None:
-                    mask = (time_array >= self._window_start) & (
-                        time_array <= self._window_end
-                    )
+                    mask = (time_array >= self._window_start) & (time_array <= self._window_end)
                     if np.any(mask):
                         visible_data = data[mask]
                         finite_mask = np.isfinite(visible_data)
@@ -210,9 +204,7 @@ class MultiChannelPlot(QWidget):
         if a0.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             if self._nudge_key is None:
                 self._nudge_key = a0.key()
-                self._nudge_shift = bool(
-                    a0.modifiers() & Qt.KeyboardModifier.ShiftModifier
-                )
+                self._nudge_shift = bool(a0.modifiers() & Qt.KeyboardModifier.ShiftModifier)
                 self._nudge_elapsed.start()
                 direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
                 self._apply_nudge(direction, self._nudge_shift, force_large=False)

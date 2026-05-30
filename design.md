@@ -1,6 +1,6 @@
 # Overlay Design System
 
-This file captures the current Ferrari gauge direction so the rest of the overlay widgets
+This file captures the current Gauge direction so the rest of the overlay widgets
 can be updated with the same visual language.
 
 ## Visual Direction
@@ -61,7 +61,7 @@ For circular gauges:
   pointer, then readout.
 - Draw ticks and labels on a consistent sweep, with major/minor tick weights.
 - Keep the value readout centered and give it enough vertical rhythm for value, unit, and caption.
-- Keep animated needles fast and damped. The Ferrari gauge uses a short `OutQuad` animation.
+- Keep animated needles fast and damped. The Gauge uses a short `OutQuad` animation.
 - For export rendering, stop animations and set final values directly before painting frames.
 
 ## Shift Lights

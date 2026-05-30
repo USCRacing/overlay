@@ -1,6 +1,6 @@
 from PyQt6.QtWidgets import QWidget, QSizePolicy
 from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QLinearGradient
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush
 
 import utils.theme as T
 
@@ -13,10 +13,10 @@ class RangeSlider(QWidget):
     playhead_pressed = pyqtSignal()
     playhead_released = pyqtSignal()
 
-    _TRACK_H      = 4
-    _HANDLE_R     = 6
-    _PLAYHEAD_W   = 2
-    _PADDING      = 12
+    _TRACK_H = 4
+    _HANDLE_R = 6
+    _PLAYHEAD_W = 2
+    _PADDING = 12
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -33,9 +33,9 @@ class RangeSlider(QWidget):
         self.setMouseTracking(True)
 
         # Colors derived from theme
-        self._track_color   = QColor(T.BORDER_SUBTLE)
-        self._range_color   = QColor(T.ACCENT)
-        self._handle_color  = QColor(T.TEXT_PRIMARY)
+        self._track_color = QColor(T.BORDER_SUBTLE)
+        self._range_color = QColor(T.ACCENT)
+        self._handle_color = QColor(T.TEXT_PRIMARY)
         self._playhead_color = QColor(T.DATA_CYAN)
 
     # ------------------------------------------------------------------ API
@@ -110,8 +110,8 @@ class RangeSlider(QWidget):
 
     def _hit_test(self, pos_x: float) -> str | None:
         start_x = self._value_to_pos(self._start_value)
-        end_x   = self._value_to_pos(self._end_value)
-        play_x  = self._value_to_pos(self._playhead_value)
+        end_x = self._value_to_pos(self._end_value)
+        play_x = self._value_to_pos(self._playhead_value)
 
         h_thresh = self._HANDLE_R + 5
         p_thresh = self._HANDLE_R + 3
@@ -155,9 +155,11 @@ class RangeSlider(QWidget):
             self.update()
 
         if not self._drag_mode:
-            cursor = (Qt.CursorShape.SizeHorCursor
-                      if self._hover_mode in ("start", "end", "playhead")
-                      else Qt.CursorShape.ArrowCursor)
+            cursor = (
+                Qt.CursorShape.SizeHorCursor
+                if self._hover_mode in ("start", "end", "playhead")
+                else Qt.CursorShape.ArrowCursor
+            )
             self.setCursor(cursor)
             return
 
@@ -206,7 +208,7 @@ class RangeSlider(QWidget):
 
         # Selected range fill
         start_x = self._value_to_pos(self._start_value)
-        end_x   = self._value_to_pos(self._end_value)
+        end_x = self._value_to_pos(self._end_value)
         range_rect = QRectF(start_x, track.top(), end_x - start_x, track.height())
         range_color = QColor(self._range_color)
         painter.setBrush(QBrush(range_color))
@@ -223,7 +225,7 @@ class RangeSlider(QWidget):
 
         # Playhead line — taller than track, subtle glow cap
         play_x = self._value_to_pos(self._playhead_value)
-        ph_top    = track.top() - 7
+        ph_top = track.top() - 7
         ph_bottom = track.bottom() + 7
         hovered_ph = self._hover_mode == "playhead" or self._drag_mode == "playhead"
 
