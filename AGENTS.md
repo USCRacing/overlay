@@ -4,7 +4,7 @@
 
 Telemetry Overlay Application - A PyQt6-based desktop application for parsing MoTeC `.ld` telemetry files and overlaying real-time telemetry data onto video recordings.
 
-## Current Product State (2026-05)
+## Current Product State (2026-06)
 
 - Video timeline uses a dual-handle range slider for export in/out selection.
 - Telemetry sync uses a fixed-width selection window in plots:
@@ -12,7 +12,12 @@ Telemetry Overlay Application - A PyQt6-based desktop application for parsing Mo
   - Plot window movement defines sync offset.
 - Export uses offline FFmpeg rendering (`controllers/export_renderer.py`) and burns overlays into output video.
 - Export dialog supports progress, cancel, and done mode (`views/export_dialog.py`).
+- UI chrome uses the shared theme constants in `utils/theme.py` and the visual direction in `design.md`.
 - Overlay customization includes Gauge, text, bar, Input HUD, GG, GPS, and logo overlays.
+- Text overlays can show embedded history graphs with configurable ranges and grid lines.
+- Channel selection uses searchable/fuzzy channel pickers and plot channel checkboxes.
+- Users can create derived math channels with `views/derived_channel_dialog.py` and
+  `utils/derived_channel.py`.
 
 ## Build/Run Commands
 
@@ -35,11 +40,14 @@ uv run python -m py_compile main.py config.py views/main_window.py views/setting
 
 ## Testing
 
-No test framework is currently set up. When adding tests:
+Pytest is available for focused unit tests:
 
 ```bash
 # Run all tests (when implemented)
 uv run pytest
+
+# Run derived-channel tests
+uv run pytest tests/test_derived_channel.py
 
 # Run a single test file
 uv run pytest tests/test_channel.py
@@ -86,12 +94,15 @@ uv run ruff format .
 │   └── range_slider.py  # Video range + playhead control
 ├── views/               # Main UI components
 │   ├── main_window.py   # QMainWindow
+│   ├── derived_channel_dialog.py # Math channel builder dialog
 │   ├── video_player.py  # QGraphicsView + QMediaPlayer
 │   ├── settings_panel.py
 │   └── export_dialog.py # Export options/progress dialog
 ├── controllers/         # Export logic
 │   └── export_renderer.py # FFmpeg offline frame renderer
 └── utils/               # Helper functions
+    ├── derived_channel.py # Safe formula evaluation for math channels
+    └── theme.py        # Shared application theme/style constants
 ```
 
 ## Sync and Export Behavior
@@ -101,6 +112,16 @@ uv run ruff format .
 3. `MainWindow` computes `sync_offset` from plot-window position and updates overlays at `video_time + sync_offset`.
 4. Export renders selected video segment frame-by-frame and draws overlays via QWidget rendering.
 5. Export pipeline maps overlay coordinates from preview scene bounds to export frame size.
+
+## Derived Channels and Plot Selection
+
+1. Parse telemetry before enabling math channel creation.
+2. Derived formulas must reference real channels with `ch("Channel Name")` and are evaluated
+   by the restricted AST path in `utils/derived_channel.py`.
+3. Derived channels are stored on `TelemetryData`, then the channel map, settings panel channel
+   pickers, and plot checkbox list are refreshed.
+4. Plot checkboxes should preserve selected channels while filtering search results, including
+   selected channels that are outside the current result limit.
 
 ## Code Style Guidelines
 
@@ -180,6 +201,8 @@ rpm = property(get_rpm, set_rpm_property)
 
 ### Color Scheme
 
+- Application colors and control dimensions should come from `utils/theme.py`.
+- Overlay-specific instrument colors should follow `design.md` when possible.
 - Background: `#1a1a1a` (dark gray)
 - Text: `#ffffff` (white)
 - Accent: `#ff6b35` (orange)
@@ -191,8 +214,9 @@ rpm = property(get_rpm, set_rpm_property)
 1. User loads LD file → `TelemetryData.load_from_ld()` parses channels
 2. User loads video → `VideoPlayer.load_video()` sets up QMediaPlayer
 3. User clicks Parse → Channels become available for selection
-4. Video playback → `position_changed` signal updates overlays and plots
-5. Overlays interpolate channel values at current time using `Channel.get_value_at_time()`
+4. Optional math channels are added through `DerivedChannelDialog`
+5. Video playback → `position_changed` signal updates overlays and plots
+6. Overlays interpolate channel values at current time using `Channel.get_value_at_time()`
 
 ### Common Pitfalls
 
@@ -202,3 +226,5 @@ rpm = property(get_rpm, set_rpm_property)
 - LD parser may fail on unknown channel types - catch ValueError when accessing `chan.data`
 - Avoid triggering QWidget animation paths during export frame rendering (can cause recursive repaint warnings)
 - Keep preview-space vs export-space coordinate scaling explicit when overlaying on exported frames
+- QtAwesome icons are part of the UI dependencies; keep `qtawesome` in sync with toolbar/settings changes.
+- When adding channel UI, use `widgets/channel_selector.py` instead of raw combo boxes for long channel lists.
