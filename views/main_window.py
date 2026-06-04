@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor
+import qtawesome as qta
 import utils.theme as T
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
@@ -34,6 +35,7 @@ from widgets.text_overlay import TextOverlay
 from widgets.logo_overlay import LogoOverlay
 from widgets.gps_track import GPSTrack
 from widgets.multi_channel_plot import MultiChannelPlot
+from widgets.channel_selector import NoWheelDoubleSpinBox, filter_channel_names
 from models.overlay_instance import OverlayInstance
 from .derived_channel_dialog import DerivedChannelDialog
 from .export_dialog import ExportDialog
@@ -941,6 +943,28 @@ class MainWindow(QMainWindow):
         layout.setSpacing(layout_spacing)
         return card, layout
 
+    @staticmethod
+    def _icon(name, color=None):
+        try:
+            return qta.icon(
+                name,
+                color=color or T.TEXT_SECONDARY,
+                color_active=color or T.TEXT_PRIMARY,
+            )
+        except Exception:
+            return None
+
+    def _make_toolbar_button(self, text, icon_name=None, accent=False):
+        button = QPushButton(text)
+        button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        button.setProperty("toolbar", True)
+        if accent:
+            button.setProperty("accent", True)
+        icon = self._icon(icon_name, "#ffffff" if accent else None) if icon_name else None
+        if icon:
+            button.setIcon(icon)
+        return button
+
     def _setup_ui(self):
         self.setWindowTitle("Telemetry Overlay")
 
@@ -953,23 +977,27 @@ class MainWindow(QMainWindow):
         spacer_left.setFixedWidth(4)
         toolbar.addWidget(spacer_left)
 
-        ld_button = QPushButton("LD File…")
-        ld_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        toolbar.setStyleSheet(
+            f"QToolBar {{ background-color: {T.BG_APP}; border: none;"
+            f" border-bottom: 1px solid {T.BORDER_SUBTLE}; spacing: {T.SPACING_MD}px;"
+            f" padding: {T.SPACING_SM}px {T.SPACING_MD}px; }}"
+            f"QToolBar::separator {{ background-color: {T.BORDER_SUBTLE}; width: 1px;"
+            f" margin: {T.SPACING_SM}px {T.SPACING_MD}px; }}"
+        )
+
+        ld_button = self._make_toolbar_button("LD File", "fa5s.file-alt")
         ld_button.clicked.connect(lambda: self.load_ld_file())
         toolbar.addWidget(ld_button)
 
-        video_button = QPushButton("Video File…")
-        video_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        video_button = self._make_toolbar_button("Video File", "fa5s.video")
         video_button.clicked.connect(lambda: self.load_video_file())
         toolbar.addWidget(video_button)
 
-        parse_button = QPushButton("Parse")
-        parse_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        parse_button = self._make_toolbar_button("Parse", "fa5s.play")
         parse_button.clicked.connect(lambda: self.parse_data())
         toolbar.addWidget(parse_button)
 
-        self._math_channel_button = QPushButton("Math Channel")
-        self._math_channel_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._math_channel_button = self._make_toolbar_button("Math", "fa5s.calculator")
         self._math_channel_button.setEnabled(False)
         self._math_channel_button.setToolTip("Parse telemetry data before creating math channels.")
         self._math_channel_button.clicked.connect(lambda: self.open_derived_channel_dialog())
@@ -981,15 +1009,7 @@ class MainWindow(QMainWindow):
         sep.setFixedHeight(20)
         toolbar.addWidget(sep)
 
-        export_button = QPushButton("Export")
-        export_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        export_button.setProperty("accent", True)
-        export_button.setStyleSheet(
-            f"QPushButton[accent='true'] {{ background-color: {T.ACCENT};"
-            f" border: 1px solid {T.ACCENT}; color: #fff; font-weight: 600;"
-            f" border-radius: {T.RADIUS_SM}px; padding: 4px 14px; }}"
-            f"QPushButton[accent='true']:hover {{ background-color: {T.ACCENT_HOVER}; }}"
-        )
+        export_button = self._make_toolbar_button("Export", "fa5s.file-export", accent=True)
         export_button.clicked.connect(lambda: self.export_video())
         toolbar.addWidget(export_button)
 
@@ -999,11 +1019,36 @@ class MainWindow(QMainWindow):
         toolbar_stretch.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(toolbar_stretch)
 
-        self._sync_label = QLabel("Sync  +0.000 s")
-        self._sync_label.setStyleSheet(
-            f"color: {T.TEXT_SECONDARY}; font-size: 11px; padding-right: 12px;"
+        sync_group = QWidget()
+        sync_group.setStyleSheet("background: transparent; border: none;")
+        sync_layout = QHBoxLayout(sync_group)
+        sync_layout.setContentsMargins(0, 0, 0, 0)
+        sync_layout.setSpacing(6)
+        sync_label = QLabel("Sync")
+        sync_label.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
         )
-        toolbar.addWidget(self._sync_label)
+        sync_layout.addWidget(sync_label)
+        self._sync_spin = NoWheelDoubleSpinBox()
+        self._sync_spin.setRange(-99999.0, 99999.0)
+        self._sync_spin.setDecimals(3)
+        self._sync_spin.setSingleStep(0.001)
+        self._sync_spin.setFixedWidth(86)
+        self._sync_spin.setToolTip("Telemetry time offset. Edit for fine sync changes.")
+        self._sync_spin.valueChanged.connect(self._on_sync_spin_changed)
+        self._sync_spin.setStyleSheet(
+            f"QDoubleSpinBox {{ background-color: {T.BG_INPUT};"
+            f" border: 1px solid {T.BORDER_SUBTLE}; border-radius: {T.RADIUS_SM}px;"
+            f" color: {T.TEXT_PRIMARY}; padding: 2px 6px; }}"
+            f"QDoubleSpinBox:focus {{ border-color: {T.ACCENT}; }}"
+        )
+        sync_layout.addWidget(self._sync_spin)
+        sync_unit = QLabel("s")
+        sync_unit.setStyleSheet(
+            f"color: {T.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
+        )
+        sync_layout.addWidget(sync_unit)
+        toolbar.addWidget(sync_group)
 
         # ---- Central area -------------------------------------------
         central_widget = QWidget()
@@ -1100,9 +1145,9 @@ class MainWindow(QMainWindow):
         # ---- Default panel (overlays + session + channels) ----------
         self._default_panel = QWidget()
         self._default_panel.setStyleSheet("background: transparent; border: none;")
-        default_layout = QVBoxLayout(self._default_panel)
-        default_layout.setContentsMargins(0, 0, 0, 0)
-        default_layout.setSpacing(0)
+        self._default_layout = QVBoxLayout(self._default_panel)
+        self._default_layout.setContentsMargins(0, 0, 0, 0)
+        self._default_layout.setSpacing(0)
 
         # -- Overlays section --
         overlays_section = QWidget()
@@ -1123,8 +1168,11 @@ class MainWindow(QMainWindow):
         self._overlay_type_combo.addItem("Text", "text")
         self._overlay_type_combo.addItem("Logo", "logo")
         self._overlay_type_combo.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._add_overlay_button = QPushButton("+ Add")
+        self._add_overlay_button = QPushButton("Add")
         self._add_overlay_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        icon = self._icon("fa5s.plus")
+        if icon:
+            self._add_overlay_button.setIcon(icon)
         self._add_overlay_button.clicked.connect(self._add_overlay_from_selector)
         ov_header.addWidget(self._overlay_type_combo)
         ov_header.addWidget(self._add_overlay_button)
@@ -1138,8 +1186,8 @@ class MainWindow(QMainWindow):
         self._overlay_list_layout.setContentsMargins(0, 0, 0, 0)
         self._overlay_list_layout.setSpacing(4)
         overlays_vbox.addWidget(self._overlay_list_container)
-        default_layout.addWidget(overlays_section)
-        default_layout.addWidget(self._make_divider())
+        self._default_layout.addWidget(overlays_section)
+        self._default_layout.addWidget(self._make_divider())
 
         # -- Session info section --
         info_section = QWidget()
@@ -1169,15 +1217,18 @@ class MainWindow(QMainWindow):
         )
         self._info_expanded = True
         info_vbox.addWidget(self._info_label)
-        default_layout.addWidget(info_section)
-        default_layout.addWidget(self._make_divider())
+        self._default_layout.addWidget(info_section)
+        self._default_layout.addWidget(self._make_divider())
 
         # -- Channels section --
         self._channels_group = QWidget()
         self._channels_group.setStyleSheet("background: transparent; border: none;")
+        self._channels_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
         channels_vbox = QVBoxLayout(self._channels_group)
-        channels_vbox.setContentsMargins(14, 10, 14, 10)
-        channels_vbox.setSpacing(8)
+        channels_vbox.setContentsMargins(14, 6, 14, 8)
+        channels_vbox.setSpacing(5)
         channels_vbox.addWidget(self._make_section_header("Channels"))
 
         self._channel_search = QLineEdit()
@@ -1204,7 +1255,10 @@ class MainWindow(QMainWindow):
 
         self._channel_checkboxes = {}
         self._all_channel_names = []
-        default_layout.addWidget(self._channels_group, stretch=1)
+        self._default_layout.addWidget(self._channels_group)
+        self._channels_layout_index = self._default_layout.count() - 1
+        self._default_layout.addStretch(1)
+        self._channels_spacer_index = self._default_layout.count() - 1
 
         self._right_stack.addWidget(self._default_panel)
 
@@ -1224,8 +1278,11 @@ class MainWindow(QMainWindow):
         )
         edit_header_layout = QHBoxLayout(edit_header)
         edit_header_layout.setContentsMargins(12, 0, 12, 0)
-        self._edit_back_button = QPushButton("← Back")
+        self._edit_back_button = QPushButton("Back")
         self._edit_back_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        icon = self._icon("fa5s.arrow-left")
+        if icon:
+            self._edit_back_button.setIcon(icon)
         self._edit_back_button.setStyleSheet(
             f"QPushButton {{ background: transparent; border: none; color: {T.TEXT_SECONDARY};"
             f" font-size: 12px; padding: 0; text-align: left; }}"
@@ -1236,6 +1293,9 @@ class MainWindow(QMainWindow):
         edit_header_layout.addStretch()
         self._edit_save_button = QPushButton("Save")
         self._edit_save_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        icon = self._icon("fa5s.save")
+        if icon:
+            self._edit_save_button.setIcon(icon)
         self._edit_save_button.setStyleSheet(
             f"QPushButton {{ background-color: {T.ACCENT_MUTED}; border: 1px solid {T.ACCENT};"
             f" color: {T.ACCENT}; border-radius: {T.RADIUS_SM}px; padding: 4px 12px;"
@@ -1262,6 +1322,11 @@ class MainWindow(QMainWindow):
         # ---- Status bar -------------------------------------------
         status_bar = QStatusBar()
         self.setStatusBar(status_bar)
+        status_bar.setStyleSheet(
+            f"QStatusBar {{ background-color: {T.BG_APP}; border-top: 1px solid {T.BORDER_SUBTLE};"
+            f" color: {T.TEXT_SECONDARY}; font-size: 11px; }}"
+            "QStatusBar::item { border: none; }"
+        )
         self._status_label = QLabel("No files loaded")
         self._status_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         status_bar.addWidget(self._status_label)
@@ -1513,6 +1578,9 @@ class MainWindow(QMainWindow):
 
             edit_button = QPushButton("Edit")
             edit_button.setFixedSize(44, 22)
+            icon = self._icon("fa5s.edit")
+            if icon:
+                edit_button.setIcon(icon)
             edit_button.setStyleSheet(
                 f"QPushButton {{ background: transparent; border: 1px solid {T.BORDER_DEFAULT};"
                 f" color: {T.TEXT_SECONDARY}; border-radius: {T.RADIUS_SM}px;"
@@ -1807,6 +1875,13 @@ class MainWindow(QMainWindow):
         self._update_overlays_at_time(telemetry_time)
         self._multi_plot.set_current_time(telemetry_time)
 
+    def _on_sync_spin_changed(self, value):
+        self._sync_offset = value
+        self._update_plot_selection()
+        telemetry_time = self._video_player.current_time + self._sync_offset
+        self._update_overlays_at_time(telemetry_time)
+        self._multi_plot.set_current_time(telemetry_time)
+
     def _on_plot_drag_started(self):
         self._resume_after_drag = self._video_player.is_playing
         if self._resume_after_drag:
@@ -2015,11 +2090,20 @@ class MainWindow(QMainWindow):
 
     def _populate_channel_checkboxes(self, channel_names):
         self._all_channel_names = sorted(channel_names, key=lambda v: v.lower())
+        has_channels = bool(self._all_channel_names)
+        self._channels_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Expanding if has_channels else QSizePolicy.Policy.Maximum,
+        )
+        self._default_layout.setStretch(self._channels_layout_index, 1 if has_channels else 0)
+        self._default_layout.setStretch(self._channels_spacer_index, 0 if has_channels else 1)
         self._apply_channel_filter()
 
     def _apply_channel_filter(self):
-        filter_text = self._channel_search.text().strip().lower()
-        selected = {name for name, cb in self._channel_checkboxes.items() if cb.isChecked()}
+        filter_text = self._channel_search.text().strip()
+        selected = (
+            set(self._multi_plot.get_channel_names()) if hasattr(self, "_multi_plot") else set()
+        )
 
         for i in reversed(range(self._channels_content_layout.count())):
             item = self._channels_content_layout.itemAt(i)
@@ -2034,9 +2118,14 @@ class MainWindow(QMainWindow):
 
         self._channel_checkboxes = {}
 
-        for name in self._all_channel_names:
-            if filter_text and filter_text not in name.lower():
-                continue
+        channel_names = (
+            filter_channel_names(self._all_channel_names, filter_text, limit=120)
+            if filter_text
+            else self._all_channel_names[:120]
+        )
+        selected_missing = sorted(selected - set(channel_names), key=lambda value: value.lower())
+        channel_names = selected_missing + channel_names
+        for name in channel_names:
             cb = QCheckBox(name)
             cb.setChecked(name in selected)
             cb.stateChanged.connect(lambda state, n=name: self._on_channel_toggled(n, state))
@@ -2047,7 +2136,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_info(self):
         self._info_expanded = not self._info_expanded
-        self._info_toggle_button.setText("Less Info" if self._info_expanded else "More Info")
+        self._info_toggle_button.setText("Less" if self._info_expanded else "More")
         self._update_info_panel()
 
     def _color_for_channel(self, name):
@@ -2064,39 +2153,38 @@ class MainWindow(QMainWindow):
             self._info_label.setText("No data loaded")
             return
 
+        import os
+
+        metadata = self._telemetry_data.metadata
         lines = []
-        lines.append(f"Duration: {self._telemetry_data.duration:.1f}s")
-        lines.append(f"Channels: {len(self._telemetry_data.get_channel_names())}")
-        derived_count = len(self._telemetry_data.derived_channel_names)
-        if derived_count:
-            lines.append(f"Math Channels: {derived_count}")
+        if self._ld_path:
+            lines.append(f"LD File: {os.path.basename(self._ld_path)}")
+        if self._video_path:
+            lines.append(f"Video File: {os.path.basename(self._video_path)}")
+        if metadata.get("venue"):
+            lines.append(f"Venue: {metadata['venue']}")
+        if metadata.get("datetime"):
+            lines.append(f"Date: {metadata['datetime']}")
+        if metadata.get("short_comment"):
+            lines.append(f"Comment: {metadata['short_comment']}")
 
         if self._info_expanded:
-            metadata = self._telemetry_data.metadata
-            if self._ld_path:
-                import os
-
-                lines.append(f"LD File: {os.path.basename(self._ld_path)}")
-            if self._video_path:
-                import os
-
-                lines.append(f"Video File: {os.path.basename(self._video_path)}")
             if metadata.get("driver"):
                 lines.append(f"Driver: {metadata['driver']}")
             if metadata.get("vehicle"):
                 lines.append(f"Vehicle: {metadata['vehicle']}")
-            if metadata.get("venue"):
-                lines.append(f"Venue: {metadata['venue']}")
-            if metadata.get("datetime"):
-                lines.append(f"Date: {metadata['datetime']}")
-            if metadata.get("short_comment"):
-                lines.append(f"Comment: {metadata['short_comment']}")
             if metadata.get("event_name"):
                 lines.append(f"Event: {metadata['event_name']}")
             if metadata.get("event_session"):
                 lines.append(f"Session: {metadata['event_session']}")
             if metadata.get("event_comment"):
                 lines.append(f"Event Note: {metadata['event_comment']}")
+
+        lines.append(f"Duration: {self._telemetry_data.duration:.1f}s")
+        lines.append(f"Channels: {len(self._telemetry_data.get_channel_names())}")
+        derived_count = len(self._telemetry_data.derived_channel_names)
+        if derived_count:
+            lines.append(f"Math Channels: {derived_count}")
 
         self._info_label.setText("\n".join(lines))
 
@@ -2252,12 +2340,10 @@ class MainWindow(QMainWindow):
         if self._video_path:
             parts.append(f"Video: {os.path.basename(self._video_path)}")
         self._status_label.setText("  ·  ".join(parts) if parts else "No files loaded")
-        # Update sync offset in toolbar label
-        offset = self._sync_offset
-        sign = "+" if offset >= 0 else ""
-        self._sync_label.setText(f"Sync  {sign}{offset:.3f} s")
         self._update_sync_label()
 
     def _update_sync_label(self):
-        if hasattr(self, "_sync_label"):
-            self._sync_label.setText(f"Sync: {self._sync_offset:+.3f}s")
+        if hasattr(self, "_sync_spin"):
+            self._sync_spin.blockSignals(True)
+            self._sync_spin.setValue(self._sync_offset)
+            self._sync_spin.blockSignals(False)

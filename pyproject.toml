@@ -10,6 +10,7 @@ dependencies = [
     "opencv-python>=4.5.0",
     "pyqt6>=6.4.0",
     "pyqtgraph>=0.13.0",
+    "qtawesome>=1.4.2",
 ]
 
 [dependency-groups]

@@ -193,7 +193,7 @@ QWidget {{
 
 /* -------- Toolbar -------- */
 QToolBar {{
-    background-color: {BG_SURFACE};
+    background-color: {BG_APP};
     border: none;
     border-bottom: 1px solid {BORDER_SUBTLE};
     spacing: {SPACING_MD}px;
@@ -250,6 +250,36 @@ QPushButton[flat="true"] {{
 }}
 QPushButton[flat="true"]:hover {{
     background-color: {BG_HOVER};
+}}
+QPushButton[toolbar="true"] {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: {TEXT_SECONDARY};
+    padding: 4px 10px;
+}}
+QPushButton[toolbar="true"]:hover {{
+    background-color: {BG_HOVER};
+    border-color: {BORDER_SUBTLE};
+    color: {TEXT_PRIMARY};
+}}
+QPushButton[toolbar="true"]:pressed {{
+    background-color: {BG_ACTIVE};
+}}
+QPushButton[toolbar="true"]:disabled {{
+    background-color: transparent;
+    border-color: transparent;
+    color: {TEXT_DISABLED};
+}}
+QPushButton[toolbar="true"][accent="true"] {{
+    background-color: {ACCENT};
+    border-color: {ACCENT};
+    color: #ffffff;
+    font-weight: 600;
+}}
+QPushButton[toolbar="true"][accent="true"]:hover {{
+    background-color: {ACCENT_HOVER};
+    border-color: {ACCENT_HOVER};
+    color: #ffffff;
 }}
 
 /* -------- Icon-only toolbar buttons -------- */
@@ -491,7 +521,7 @@ QProgressBar::chunk {{
 
 /* -------- Status bar -------- */
 QStatusBar {{
-    background-color: {BG_SURFACE};
+    background-color: {BG_APP};
     border-top: 1px solid {BORDER_SUBTLE};
     color: {TEXT_SECONDARY};
     font-size: 11px;
