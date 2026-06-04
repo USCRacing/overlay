@@ -1572,7 +1572,7 @@ class MainWindow(QMainWindow):
                 f"QCheckBox::indicator {{ background-color: {T.BG_INPUT};"
                 f" border: 1px solid {T.BORDER_DEFAULT}; border-radius: {T.RADIUS_SM}px; }}"
                 f"QCheckBox::indicator:checked {{ background-color: {T.ACCENT};"
-                f" border-color: {T.ACCENT}; }}"
+                f" border-color: {T.ACCENT}; image: url({T.CHECKMARK_ICON}); }}"
             )
             cb.stateChanged.connect(lambda state, k=key: self._on_overlay_toggled(k, state))
 

@@ -5,8 +5,13 @@ All colors, spacing, typography, and QSS are defined here and consumed by every
 widget, view, and painter. Changing a token here changes it everywhere.
 """
 
+from pathlib import Path
+
 from PyQt6.QtGui import QColor, QPalette, QFont
 from PyQt6.QtWidgets import QApplication
+
+
+CHECKMARK_ICON = (Path(__file__).resolve().parents[1] / "assets" / "icons" / "check.svg").as_posix()
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +394,7 @@ QCheckBox::indicator {{
 QCheckBox::indicator:checked {{
     background-color: {ACCENT};
     border-color: {ACCENT};
+    image: url({CHECKMARK_ICON});
 }}
 QCheckBox::indicator:indeterminate {{
     background-color: {ACCENT_MUTED};
