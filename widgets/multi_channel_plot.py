@@ -306,9 +306,9 @@ class MultiChannelPlot(QWidget):
     def _wheel_anchor_time(self, event, source_widget):
         if not hasattr(event, "position"):
             return None
-        point = event.position().toPoint()
+        global_point = source_widget.mapToGlobal(event.position().toPoint())
         for plot in self._channel_plots.values():
-            local = plot.plot_widget.mapFrom(source_widget, point)
+            local = plot.plot_widget.mapFromGlobal(global_point)
             if plot.plot_widget.rect().contains(local):
                 scene_pos = plot.plot_widget.mapToScene(local)
                 return plot.plot_widget.plotItem.vb.mapSceneToView(scene_pos).x()

@@ -120,7 +120,7 @@ class BarOverlay(QWidget):
         # Label at top
         label_h = 0
         if self._label:
-            f_label = QFont(["Inter", "SF Pro Display", "Helvetica Neue", "Arial"])
+            f_label = QFont(["Inter", "Helvetica Neue", "Arial"])
             f_label.setPointSize(8)
             f_label.setWeight(QFont.Weight.Medium)
             painter.setFont(f_label)
@@ -157,7 +157,7 @@ class BarOverlay(QWidget):
 
             # Value text centred in bar
             if self._show_value:
-                f_val = QFont(["Inter", "SF Pro Display", "Helvetica Neue", "Arial"])
+                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
                 f_val.setPointSize(9)
                 f_val.setWeight(QFont.Weight.DemiBold)
                 painter.setFont(f_val)
@@ -190,7 +190,7 @@ class BarOverlay(QWidget):
 
             # Value
             if self._show_value:
-                f_val = QFont(["Inter", "SF Pro Display", "Helvetica Neue", "Arial"])
+                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
                 f_val.setPointSize(9)
                 f_val.setWeight(QFont.Weight.DemiBold)
                 painter.setFont(f_val)

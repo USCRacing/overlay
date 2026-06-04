@@ -108,7 +108,7 @@ def font(size: int = 12, weight: QFont.Weight = QFont.Weight.Normal, mono: bool 
     families = (
         ["SF Mono", "Menlo", "Consolas", "monospace"]
         if mono
-        else ["Inter", "SF Pro Display", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"]
+        else ["Inter", "Segoe UI", "Helvetica Neue", "Arial"]
     )
     f = QFont(families[0])
     f.setFamilies(families)
@@ -192,7 +192,7 @@ def global_qss() -> str:
 QWidget {{
     background-color: {BG_APP};
     color: {TEXT_PRIMARY};
-    font-family: Inter, "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-family: Inter, "Segoe UI", "Helvetica Neue", Arial;
     font-size: 12px;
 }}
 
@@ -621,5 +621,6 @@ def apply_theme(app: QApplication) -> None:
     """Apply the full design system to a QApplication instance."""
     app.setStyle("Fusion")
     app.setPalette(build_palette())
+    app.setFont(font())
     app.setStyleSheet(global_qss())
     apply_pyqtgraph_theme()
