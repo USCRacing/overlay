@@ -594,12 +594,14 @@ class ldChan(object):
         )
 
 
-def decode_string(bytes):
-    try:
-        return bytes.decode("ascii").strip().rstrip("\0").strip()
-    except Exception as e:
-        print("Could not decode string: %s - %s" % (e, bytes))
+def decode_string(raw_bytes):
+    text_bytes = raw_bytes.split(b"\0", 1)[0].strip()
+    if not text_bytes:
         return ""
+    try:
+        return text_bytes.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return text_bytes.decode("latin-1", errors="replace").strip()
 
 
 def read_channels(f_, meta_ptr):

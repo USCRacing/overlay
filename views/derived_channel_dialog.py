@@ -3,7 +3,6 @@ import re
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
 from PyQt6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -20,6 +19,7 @@ from PyQt6.QtWidgets import (
 
 import utils.theme as T
 from utils.derived_channel import FormulaError, evaluate_formula_samples, summarize_values
+from widgets.channel_selector import attach_channel_completer, filter_channel_names
 
 
 class FormulaHighlighter(QSyntaxHighlighter):
@@ -120,12 +120,14 @@ class DerivedChannelDialog(QDialog):
 
         base_col = QVBoxLayout()
         base_col.addWidget(self._section_label("Base Channel"))
-        self.base_combo = QComboBox()
+        self.base_combo = QLineEdit()
         self.base_combo.setFixedHeight(T.CONTROL_HEIGHT_MD)
+        self.base_combo.setPlaceholderText("Search channels...")
         self.base_combo.setToolTip(
             "Sets the new channel's timestamps and sample rate. Other channels are interpolated "
             "onto this timeline."
         )
+        self.base_selector = attach_channel_completer(self.base_combo, include_empty=False)
         base_col.addWidget(self.base_combo)
         name_row.addLayout(base_col, stretch=2)
         body_layout.addLayout(name_row)
@@ -205,6 +207,7 @@ class DerivedChannelDialog(QDialog):
         channel_layout.addWidget(self.search_edit)
 
         self.channel_list = QListWidget()
+        self.channel_list.setMaximumHeight(210)
         self.channel_list.setStyleSheet(
             f"QListWidget {{ background-color: {T.BG_INPUT};"
             f" border: 1px solid {T.BORDER_DEFAULT}; border-radius: {T.RADIUS_SM}px;"
@@ -267,8 +270,7 @@ class DerivedChannelDialog(QDialog):
         self._all_channels = sorted(
             self._telemetry_data.get_channel_names(), key=lambda v: v.lower()
         )
-        self.base_combo.clear()
-        self.base_combo.addItems(self._all_channels)
+        self.base_selector.set_channels(self._all_channels)
         self._filter_channels()
 
     def _populate_defined_channels(self):
@@ -288,8 +290,8 @@ class DerivedChannelDialog(QDialog):
         self.name_edit.setReadOnly(False)
         self.unit_edit.clear()
         self.formula_edit.clear()
-        if self.base_combo.count() > 0:
-            self.base_combo.setCurrentIndex(0)
+        if self._all_channels:
+            self.base_selector.set_current_channel(self._all_channels[0])
         self.create_button.setText("Create")
         self._show_status("", None)
 
@@ -306,18 +308,19 @@ class DerivedChannelDialog(QDialog):
         self.formula_edit.setPlainText(definition.get("formula") or "")
         base_channel = definition.get("base_channel")
         if base_channel:
-            index = self.base_combo.findText(base_channel)
-            if index >= 0:
-                self.base_combo.setCurrentIndex(index)
+            self.base_selector.set_current_channel(base_channel)
         self.create_button.setText("Update")
         self._show_status(f'Editing "{name}".', T.TEXT_SECONDARY)
 
     def _filter_channels(self):
-        filter_text = self.search_edit.text().strip().lower()
+        filter_text = self.search_edit.text().strip()
         self.channel_list.clear()
-        for name in self._all_channels:
-            if filter_text and filter_text not in name.lower():
-                continue
+        channels = (
+            filter_channel_names(self._all_channels, filter_text, limit=80)
+            if filter_text
+            else self._all_channels[:80]
+        )
+        for name in channels:
             self.channel_list.addItem(name)
 
     def _show_status(self, message, color):
@@ -346,7 +349,7 @@ class DerivedChannelDialog(QDialog):
         if not name:
             raise FormulaError("Enter an output channel name.")
         formula = self.formula_edit.toPlainText().strip()
-        base_channel = self.base_combo.currentText().strip()
+        base_channel = self.base_combo.text().strip()
         if not base_channel:
             raise FormulaError("Choose a base channel.")
 

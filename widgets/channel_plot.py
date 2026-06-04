@@ -1,10 +1,34 @@
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
 
 import utils.theme as T
+
+
+DEFAULT_VIEW_SECONDS = 60.0
+
+
+def format_plot_value(value):
+    if not np.isfinite(value):
+        return ""
+
+    value = float(value)
+    abs_value = abs(value)
+    if abs_value >= 1000:
+        text = f"{value:.2f}"
+    elif abs_value >= 10:
+        text = f"{value:.1f}"
+    elif abs_value >= 1:
+        text = f"{value:.2f}"
+    elif abs_value >= 0.0001:
+        text = f"{value:.4f}"
+    else:
+        text = f"{value:.8f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
 
 
 class ChannelPlot(QWidget):
@@ -209,7 +233,7 @@ class ChannelPlot(QWidget):
                     return
                 time_range = self._time_array[-1] - self._time_array[0]
                 if np.isfinite(time_range) and time_range > 0:
-                    self._window_size = min(10.0, float(time_range))
+                    self._window_size = min(DEFAULT_VIEW_SECONDS, float(time_range))
                     self.set_window(
                         float(self._time_array[0]),
                         float(self._time_array[0]) + self._window_size,
@@ -234,7 +258,7 @@ class ChannelPlot(QWidget):
             idx = min(max(0, idx), len(self._channel_data) - 1)
             val = self._channel_data[idx]
             if np.isfinite(val):
-                self._value_label.setText(f"{val:.2g}")
+                self._value_label.setText(format_plot_value(val))
             else:
                 self._value_label.setText("")
 
@@ -260,7 +284,7 @@ class ChannelPlot(QWidget):
             self.plot_widget.setXRange(new_min, new_max, padding=0)
 
     def set_window(self, start_time, end_time):
-        self.set_selection_window(start_time, end_time, emit=False)
+        self._apply_view_window(start_time, end_time)
 
     def set_selection_enabled(self, enabled, interactive=False):
         if self._selection_region is None:
@@ -280,15 +304,16 @@ class ChannelPlot(QWidget):
         end_time = start_time + width
         start_time, end_time = self._clamp_region(start_time, end_time)
         self._lock_window = True
-        self._apply_window(start_time, end_time, emit=emit)
 
         if self._selection_region is not None:
             self._selection_updating = True
             self._selection_region.setRegion((start_time, end_time))
             self._selection_updating = False
             self._last_region = (start_time, end_time)
+        if emit:
+            self.selection_moved.emit(start_time, end_time)
 
-    def _apply_window(self, start_time, end_time, emit=False):
+    def _apply_view_window(self, start_time, end_time):
         if self._time_array is not None and len(self._time_array) > 0:
             min_time = float(self._time_array[0])
             max_time = float(self._time_array[-1])
@@ -316,14 +341,24 @@ class ChannelPlot(QWidget):
                             return
                         margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
                         self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
-                        self._range_label.setText(f"{y_min:.3g} – {y_max:.3g}")
-
-        if emit:
-            self.selection_moved.emit(start_time, end_time)
+                        self._range_label.setText(
+                            f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
+                        )
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)
-        self._range_label.setText(f"{y_min:.3g} – {y_max:.3g}")
+        self._range_label.setText(f"{format_plot_value(y_min)} - {format_plot_value(y_max)}")
+
+    def time_bounds(self):
+        if self._time_array is None or len(self._time_array) == 0:
+            return None
+        min_time = float(self._time_array[0])
+        max_time = float(self._time_array[-1])
+        if not (np.isfinite(min_time) and np.isfinite(max_time)):
+            return None
+        if max(abs(min_time), abs(max_time)) > 1e30 or max_time <= min_time:
+            return None
+        return min_time, max_time
 
     def link_x_axis(self, other_plot):
         if isinstance(other_plot, ChannelPlot):
@@ -391,7 +426,7 @@ class ChannelPlot(QWidget):
         self._selection_region.setRegion((start_time, end_time))
         self._selection_updating = False
         self._last_region = (start_time, end_time)
-        self._apply_window(start_time, end_time, emit=True)
+        self.selection_moved.emit(start_time, end_time)
 
     def _on_region_change_finished(self):
         if self._dragging_region:

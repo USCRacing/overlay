@@ -67,7 +67,7 @@ class LogoOverlay(QWidget):
             return
 
         painter.setPen(QPen(QColor(T.TEXT_SECONDARY)))
-        font = QFont(["Inter", "SF Pro Display", "Helvetica Neue", "Arial"])
+        font = QFont(["Inter", "Helvetica Neue", "Arial"])
         font.setPointSize(10)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)

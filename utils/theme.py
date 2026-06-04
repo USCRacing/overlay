@@ -5,8 +5,13 @@ All colors, spacing, typography, and QSS are defined here and consumed by every
 widget, view, and painter. Changing a token here changes it everywhere.
 """
 
+from pathlib import Path
+
 from PyQt6.QtGui import QColor, QPalette, QFont
 from PyQt6.QtWidgets import QApplication
+
+
+CHECKMARK_ICON = (Path(__file__).resolve().parents[1] / "assets" / "icons" / "check.svg").as_posix()
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +108,7 @@ def font(size: int = 12, weight: QFont.Weight = QFont.Weight.Normal, mono: bool 
     families = (
         ["SF Mono", "Menlo", "Consolas", "monospace"]
         if mono
-        else ["Inter", "SF Pro Display", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"]
+        else ["Inter", "Segoe UI", "Helvetica Neue", "Arial"]
     )
     f = QFont(families[0])
     f.setFamilies(families)
@@ -187,13 +192,13 @@ def global_qss() -> str:
 QWidget {{
     background-color: {BG_APP};
     color: {TEXT_PRIMARY};
-    font-family: Inter, "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-family: Inter, "Segoe UI", "Helvetica Neue", Arial;
     font-size: 12px;
 }}
 
 /* -------- Toolbar -------- */
 QToolBar {{
-    background-color: {BG_SURFACE};
+    background-color: {BG_APP};
     border: none;
     border-bottom: 1px solid {BORDER_SUBTLE};
     spacing: {SPACING_MD}px;
@@ -250,6 +255,36 @@ QPushButton[flat="true"] {{
 }}
 QPushButton[flat="true"]:hover {{
     background-color: {BG_HOVER};
+}}
+QPushButton[toolbar="true"] {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: {TEXT_SECONDARY};
+    padding: 4px 10px;
+}}
+QPushButton[toolbar="true"]:hover {{
+    background-color: {BG_HOVER};
+    border-color: {BORDER_SUBTLE};
+    color: {TEXT_PRIMARY};
+}}
+QPushButton[toolbar="true"]:pressed {{
+    background-color: {BG_ACTIVE};
+}}
+QPushButton[toolbar="true"]:disabled {{
+    background-color: transparent;
+    border-color: transparent;
+    color: {TEXT_DISABLED};
+}}
+QPushButton[toolbar="true"][accent="true"] {{
+    background-color: {ACCENT};
+    border-color: {ACCENT};
+    color: #ffffff;
+    font-weight: 600;
+}}
+QPushButton[toolbar="true"][accent="true"]:hover {{
+    background-color: {ACCENT_HOVER};
+    border-color: {ACCENT_HOVER};
+    color: #ffffff;
 }}
 
 /* -------- Icon-only toolbar buttons -------- */
@@ -359,6 +394,7 @@ QCheckBox::indicator {{
 QCheckBox::indicator:checked {{
     background-color: {ACCENT};
     border-color: {ACCENT};
+    image: url({CHECKMARK_ICON});
 }}
 QCheckBox::indicator:indeterminate {{
     background-color: {ACCENT_MUTED};
@@ -491,7 +527,7 @@ QProgressBar::chunk {{
 
 /* -------- Status bar -------- */
 QStatusBar {{
-    background-color: {BG_SURFACE};
+    background-color: {BG_APP};
     border-top: 1px solid {BORDER_SUBTLE};
     color: {TEXT_SECONDARY};
     font-size: 11px;
@@ -585,5 +621,6 @@ def apply_theme(app: QApplication) -> None:
     """Apply the full design system to a QApplication instance."""
     app.setStyle("Fusion")
     app.setPalette(build_palette())
+    app.setFont(font())
     app.setStyleSheet(global_qss())
     apply_pyqtgraph_theme()

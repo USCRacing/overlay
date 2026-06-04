@@ -39,7 +39,7 @@ def main():
     if args.video_file:
         window.load_video_file(args.video_file)
 
-    window.show()
+    window.showMaximized()
 
     sys.exit(app.exec())
 
