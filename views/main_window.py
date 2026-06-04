@@ -773,6 +773,9 @@ class OverlayAdapter:
         self._overlay.logo_path = path or ""
         if hasattr(self._overlay.widget, "set_logo_path"):
             self._overlay.widget.set_logo_path(self._overlay.logo_path)
+        if self._overlay.logo_path and hasattr(self._overlay.widget, "default_logo_size"):
+            size = self._overlay.widget.default_logo_size()
+            self.set_logo_size(size.width(), size.height())
 
     def set_logo_size(self, width, height):
         self._overlay.logo_width = max(40, int(width))

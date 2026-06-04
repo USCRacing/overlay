@@ -900,6 +900,12 @@ class SettingsPanel(QWidget):
         if path:
             self._overlay.set_logo_path(path)
             self._logo_path_label.setText(path)
+            self._updating_ui = True
+            try:
+                self._logo_width_spin.setValue(getattr(self._overlay, "logo_width", 180))
+                self._logo_height_spin.setValue(getattr(self._overlay, "logo_height", 100))
+            finally:
+                self._updating_ui = False
             self.overlay_updated.emit()
 
     def _on_logo_size_changed(self, _value):

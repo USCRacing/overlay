@@ -6,14 +6,17 @@ import utils.theme as T
 
 
 class LogoOverlay(QWidget):
+    DEFAULT_MAX_WIDTH = 180
+    DEFAULT_MAX_HEIGHT = 100
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._logo_path = ""
         self._pixmap = QPixmap()
         self._background_color = QColor(235, 235, 235)
         self._background_opacity = 0.35
-        self._logo_width = 180
-        self._logo_height = 100
+        self._logo_width = self.DEFAULT_MAX_WIDTH
+        self._logo_height = self.DEFAULT_MAX_HEIGHT
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(self._logo_width, self._logo_height)
@@ -28,6 +31,16 @@ class LogoOverlay(QWidget):
         self._logo_path = path or ""
         self._pixmap = QPixmap(self._logo_path) if self._logo_path else QPixmap()
         self.update()
+
+    def default_logo_size(self):
+        if self._pixmap.isNull():
+            return QSize(self.DEFAULT_MAX_WIDTH, self.DEFAULT_MAX_HEIGHT)
+
+        return self._pixmap.size().scaled(
+            self.DEFAULT_MAX_WIDTH,
+            self.DEFAULT_MAX_HEIGHT,
+            Qt.AspectRatioMode.KeepAspectRatio,
+        )
 
     def set_logo_size(self, width, height):
         self._logo_width = max(40, int(width))
@@ -46,33 +59,35 @@ class LogoOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rect = QRectF(self.rect())
+
+        if not self._pixmap.isNull():
+            scaled = self._pixmap.scaled(
+                rect.size().toSize(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            x = rect.x() + (rect.width() - scaled.width()) / 2
+            y = rect.y() + (rect.height() - scaled.height()) / 2
+            painter.drawPixmap(int(x), int(y), scaled)
+            return
+
+        placeholder_rect = rect.adjusted(1, 1, -1, -1)
         bg = QColor(self._background_color)
         bg.setAlpha(int(255 * self._background_opacity))
         border_alpha = max(0, int(50 * self._background_opacity))
         painter.setBrush(bg)
         painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(rect, T.RADIUS_MD, T.RADIUS_MD)
+        painter.drawRoundedRect(placeholder_rect, T.RADIUS_MD, T.RADIUS_MD)
 
-        logo_rect = rect.adjusted(8, 8, -8, -8)
-        if not self._pixmap.isNull():
-            scaled = self._pixmap.scaled(
-                logo_rect.size().toSize(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            x = logo_rect.x() + (logo_rect.width() - scaled.width()) / 2
-            y = logo_rect.y() + (logo_rect.height() - scaled.height()) / 2
-            painter.drawPixmap(int(x), int(y), scaled)
-            return
-
+        text_rect = placeholder_rect.adjusted(8, 8, -8, -8)
         painter.setPen(QPen(QColor(T.TEXT_SECONDARY)))
         font = QFont(["Inter", "Helvetica Neue", "Arial"])
         font.setPointSize(10)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
         painter.drawText(
-            logo_rect,
+            text_rect,
             Qt.AlignmentFlag.AlignCenter,
             "Select Logo",
         )
