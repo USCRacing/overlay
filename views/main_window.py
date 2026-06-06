@@ -1,5 +1,7 @@
 import ast
+import copy
 import math
+import tempfile
 
 from PyQt6.QtWidgets import (
     QMainWindow,
@@ -25,6 +27,16 @@ from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
+from utils.derived_channel import FormulaError, evaluate_formula_samples
+from utils.overlay_setup_config import (
+    OverlaySetupError,
+    color_from_hex,
+    load_default_setup,
+    load_setup,
+    save_setup,
+    setup_from_state,
+    write_asset,
+)
 from .video_player import VideoPlayer
 from .settings_panel import SettingsPanel
 from widgets.gauge_overlay import GaugeOverlay
@@ -897,6 +909,8 @@ class MainWindow(QMainWindow):
         self._overlays = {}
         self._overlay_order = []
         self._overlay_type_counters = {}
+        self._default_setup = self._load_default_overlay_setup()
+        self._setup_asset_dir = tempfile.mkdtemp(prefix="telemetry_overlay_assets_")
         self._global_overlay_bg_color = QColor(235, 235, 235)
         self._global_overlay_bg_opacity = 0.35
         self._edit_overlay_key = None
@@ -911,6 +925,19 @@ class MainWindow(QMainWindow):
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
         else:
             self.setMinimumSize(1400, 900)
+
+    def _load_default_overlay_setup(self):
+        try:
+            return load_default_setup()
+        except OverlaySetupError as exc:
+            QMessageBox.warning(self, "Overlay Setup", str(exc))
+            return {
+                "schema_version": 1,
+                "overlay_defaults": {},
+                "math_channels": [],
+                "overlays": [],
+                "assets": {},
+            }
 
     # ------------------------------------------------------------------
     # Helpers for building consistent section cards
@@ -1005,6 +1032,18 @@ class MainWindow(QMainWindow):
         self._math_channel_button.setToolTip("Parse telemetry data before creating math channels.")
         self._math_channel_button.clicked.connect(lambda: self.open_derived_channel_dialog())
         toolbar.addWidget(self._math_channel_button)
+
+        save_setup_button = self._make_toolbar_button("Save Setup", "fa5s.save")
+        save_setup_button.clicked.connect(self.save_overlay_setup)
+        toolbar.addWidget(save_setup_button)
+
+        load_setup_button = self._make_toolbar_button("Load Setup", "fa5s.folder-open")
+        load_setup_button.clicked.connect(self.load_overlay_setup)
+        toolbar.addWidget(load_setup_button)
+
+        reset_setup_button = self._make_toolbar_button("Reset Setup", "fa5s.undo")
+        reset_setup_button.clicked.connect(self.reset_overlay_setup)
+        toolbar.addWidget(reset_setup_button)
 
         sep = QWidget()
         sep.setFixedWidth(1)
@@ -1337,40 +1376,208 @@ class MainWindow(QMainWindow):
         self._create_overlay_widgets()
 
     def _create_overlay_widgets(self):
-        self._add_overlay_instance(
-            "gauge",
-            title="Gauge Overlay",
-            key="gauge",
-            default_anchor="bottom_left",
-            default_channel_key="RPM",
-        )
-        self._add_overlay_instance(
-            "input_hud",
-            title="Input HUD",
-            key="input_hud",
-            default_anchor="bottom_right",
-            default_relative_to="gauge",
-            default_relative_align="left",
-            default_channel_key="Throttle",
-            default_channel_y_key="Brake",
-        )
-        self._add_overlay_instance(
-            "gg",
-            title="G-G Diagram",
-            key="gg",
-            default_anchor="top_left",
-            default_channel_key="LonG",
-            default_channel_y_key="LatG",
-        )
-        self._add_overlay_instance(
-            "gps",
-            title="GPS Track",
-            key="gps",
-            default_anchor="bottom_left",
-            default_channel_key="Speed",
-        )
+        for overlay_config in self._default_setup.get("overlays", []):
+            self._add_overlay_from_config(overlay_config, self._default_setup.get("assets", {}))
         self._refresh_overlay_list()
         self._video_player.refresh_overlay_visibility()
+
+    def _overlay_default_config(self, overlay_type):
+        defaults = self._default_setup.get("overlay_defaults", {})
+        return copy.deepcopy(defaults.get(overlay_type, {"type": overlay_type}))
+
+    @staticmethod
+    def _deep_merge_config(base, override):
+        result = copy.deepcopy(base)
+        for key, value in (override or {}).items():
+            if isinstance(value, dict) and isinstance(result.get(key), dict):
+                result[key] = MainWindow._deep_merge_config(result[key], value)
+            else:
+                result[key] = copy.deepcopy(value)
+        return result
+
+    def _merged_overlay_config(self, overlay_config):
+        overlay_type = overlay_config.get("type")
+        return self._deep_merge_config(self._overlay_default_config(overlay_type), overlay_config)
+
+    def _add_overlay_from_config(self, overlay_config, assets=None):
+        config = self._merged_overlay_config(overlay_config)
+        placement = config.get("placement", {})
+        channels = config.get("channels", {})
+        self._add_overlay_instance(
+            config.get("type"),
+            title=config.get("title") or "",
+            key=config.get("key"),
+            default_anchor=placement.get("anchor", "top_left"),
+            default_padding=tuple(placement.get("padding", [20, 20])),
+            default_relative_to=placement.get("relative_to"),
+            default_relative_align=placement.get("relative_align", "left"),
+            default_channel_key=channels.get("primary") or channels.get("x"),
+            default_channel_y_key=channels.get("y"),
+            setup_config=config,
+            assets=assets or {},
+        )
+
+    def _config_channel_to_model(self, channel_name):
+        if not channel_name:
+            return None
+        if self._telemetry_data is not None and channel_name in self._telemetry_data.channels:
+            return channel_name
+        if channel_name in CHANNEL_PATTERNS:
+            return None
+        return channel_name
+
+    def _apply_overlay_config_to_model(self, overlay, config, assets):
+        overlay.title = config.get("title") or overlay.title
+        overlay.enabled = bool(config.get("enabled", True))
+
+        channels = config.get("channels", {})
+        primary = channels.get("primary")
+        if overlay.type == "gg":
+            overlay.channel = self._config_channel_to_model(channels.get("x"))
+            overlay.channel_y = self._config_channel_to_model(channels.get("y"))
+            overlay.default_channel_key = channels.get("x")
+            overlay.default_channel_y_key = channels.get("y")
+        elif overlay.type == "input_hud":
+            overlay.input_hud_throttle_channel = channels.get("throttle")
+            overlay.input_hud_brake_channel = channels.get("brake")
+            overlay.input_hud_steering_channel = channels.get("steering")
+            overlay.default_channel_key = channels.get("throttle")
+            overlay.default_channel_y_key = channels.get("brake")
+        elif overlay.type != "logo":
+            overlay.channel = self._config_channel_to_model(primary)
+            overlay.default_channel_key = primary
+
+        background = config.get("background", {})
+        overlay.background_override = bool(background.get("override", overlay.background_override))
+        overlay.background_color = color_from_hex(
+            background.get("color"),
+            overlay.background_color.name(),
+        )
+        overlay.background_opacity = float(background.get("opacity", overlay.background_opacity))
+
+        settings = config.get("settings", {})
+        if overlay.type == "text":
+            overlay.text_format = settings.get("format", overlay.text_format)
+            overlay.text_title = settings.get("title", overlay.text_title)
+            overlay.text_color = color_from_hex(
+                settings.get("text_color"),
+                overlay.text_color.name(),
+            )
+            overlay.text_size = int(settings.get("text_size", overlay.text_size))
+            overlay.text_title_size = int(settings.get("title_size", overlay.text_title_size))
+            overlay.text_title_size_overridden = bool(
+                settings.get("title_size_overridden", overlay.text_title_size_overridden)
+            )
+            overlay.text_show_graph = bool(settings.get("show_graph", overlay.text_show_graph))
+            overlay.text_graph_min = float(settings.get("graph_min", overlay.text_graph_min))
+            overlay.text_graph_max = float(settings.get("graph_max", overlay.text_graph_max))
+            overlay.text_graph_line_color = color_from_hex(
+                settings.get("graph_line_color"),
+                overlay.text_graph_line_color.name(),
+            )
+            overlay.text_graph_show_minor = bool(
+                settings.get("graph_show_minor", overlay.text_graph_show_minor)
+            )
+            overlay.text_graph_minor_interval = float(
+                settings.get("graph_minor_interval", overlay.text_graph_minor_interval)
+            )
+            overlay.text_history_seconds = float(
+                settings.get("history_seconds", overlay.text_history_seconds)
+            )
+        elif overlay.type == "bar":
+            overlay.bar_orientation = settings.get("orientation", overlay.bar_orientation)
+            overlay.bar_min = float(settings.get("min", overlay.bar_min))
+            overlay.bar_max = float(settings.get("max", overlay.bar_max))
+            overlay.bar_color = color_from_hex(settings.get("color"), overlay.bar_color.name())
+            overlay.bar_label = settings.get("label", overlay.bar_label)
+            overlay.bar_show_value = bool(settings.get("show_value", overlay.bar_show_value))
+            overlay.bar_value_format = settings.get("value_format", overlay.bar_value_format)
+            overlay.bar_width = int(settings.get("width", overlay.bar_width))
+            overlay.bar_height = int(settings.get("height", overlay.bar_height))
+            overlay.bar_size_overridden = bool(
+                settings.get("size_overridden", overlay.bar_size_overridden)
+            )
+        elif overlay.type == "logo":
+            overlay.logo_width = int(settings.get("width", overlay.logo_width))
+            overlay.logo_height = int(settings.get("height", overlay.logo_height))
+            overlay.logo_asset_id = settings.get("logo_asset_id")
+            if overlay.logo_asset_id:
+                overlay.logo_path = write_asset(
+                    overlay.logo_asset_id,
+                    assets.get(overlay.logo_asset_id),
+                    self._setup_asset_dir,
+                )
+        elif overlay.type == "input_hud":
+            overlay.input_hud_history_seconds = float(
+                settings.get("history_seconds", overlay.input_hud_history_seconds)
+            )
+            overlay.input_hud_steering_degrees_range = float(
+                settings.get(
+                    "steering_degrees_range",
+                    overlay.input_hud_steering_degrees_range,
+                )
+            )
+        elif overlay.type == "gg":
+            overlay.gg_max = float(settings.get("max_g", overlay.gg_max))
+            overlay.gg_show_axes = bool(settings.get("show_axes", overlay.gg_show_axes))
+            overlay.gg_x_title = settings.get("x_title", overlay.gg_x_title)
+            overlay.gg_y_title = settings.get("y_title", overlay.gg_y_title)
+            overlay.gg_tail_seconds = float(settings.get("tail_seconds", overlay.gg_tail_seconds))
+            overlay.gg_major_tick = float(settings.get("major_tick", overlay.gg_major_tick))
+            overlay.gg_minor_tick = float(settings.get("minor_tick", overlay.gg_minor_tick))
+            overlay.gg_x_transform = settings.get("x_transform", overlay.gg_x_transform)
+            overlay.gg_y_transform = settings.get("y_transform", overlay.gg_y_transform)
+        elif overlay.type == "gps":
+            overlay.gps_window_before = float(
+                settings.get("window_before", overlay.gps_window_before)
+            )
+            overlay.gps_window_after = float(settings.get("window_after", overlay.gps_window_after))
+            overlay.gps_arrow_size = int(settings.get("arrow_size", overlay.gps_arrow_size))
+            overlay.gps_speedometer_size = int(
+                settings.get("speedometer_size", overlay.gps_speedometer_size)
+            )
+            overlay.gps_speed_label = settings.get("speed_label", overlay.gps_speed_label)
+        elif overlay.type == "gauge":
+            overlay.gauge_speed_unit_text = settings.get(
+                "speed_unit_text",
+                overlay.gauge_speed_unit_text,
+            )
+            overlay.gauge_rpm_label_text = settings.get(
+                "rpm_label_text",
+                overlay.gauge_rpm_label_text,
+            )
+            overlay.gauge_min_rpm = int(settings.get("min_rpm", overlay.gauge_min_rpm))
+            overlay.gauge_max_rpm = int(settings.get("max_rpm", overlay.gauge_max_rpm))
+            overlay.gauge_minor_tick_rpm = int(
+                settings.get("minor_tick_rpm", overlay.gauge_minor_tick_rpm)
+            )
+            overlay.gauge_major_tick_rpm = int(
+                settings.get("major_tick_rpm", overlay.gauge_major_tick_rpm)
+            )
+            overlay.gauge_label_divisor = int(
+                settings.get("label_divisor", overlay.gauge_label_divisor)
+            )
+            overlay.gauge_shift_lights_enabled = bool(
+                settings.get("shift_lights_enabled", overlay.gauge_shift_lights_enabled)
+            )
+            overlay.gauge_shift_start_rpm = int(
+                settings.get("shift_start_rpm", overlay.gauge_shift_start_rpm)
+            )
+            overlay.gauge_shift_end_rpm = int(
+                settings.get("shift_end_rpm", overlay.gauge_shift_end_rpm)
+            )
+            overlay.gauge_shift_yellow_color = color_from_hex(
+                settings.get("shift_yellow_color"),
+                overlay.gauge_shift_yellow_color.name(),
+            )
+            overlay.gauge_shift_orange_color = color_from_hex(
+                settings.get("shift_orange_color"),
+                overlay.gauge_shift_orange_color.name(),
+            )
+            overlay.gauge_shift_red_color = color_from_hex(
+                settings.get("shift_red_color"),
+                overlay.gauge_shift_red_color.name(),
+            )
 
     def _add_overlay_instance(
         self,
@@ -1384,6 +1591,8 @@ class MainWindow(QMainWindow):
         default_channel_key=None,
         default_channel_y_key=None,
         bar_color=None,
+        setup_config=None,
+        assets=None,
     ):
         if overlay_type == "ferrari":
             overlay_type = "gauge"
@@ -1394,6 +1603,8 @@ class MainWindow(QMainWindow):
 
         if key is None:
             key = self._next_overlay_key(overlay_type)
+        else:
+            self._register_overlay_key_counter(overlay_type, key)
 
         if overlay_type == "gauge":
             widget = GaugeOverlay()
@@ -1416,11 +1627,15 @@ class MainWindow(QMainWindow):
         overlay.default_anchor = default_anchor
         overlay.default_padding = default_padding
         overlay.default_relative_to = default_relative_to
+        overlay.default_relative_align = default_relative_align
         overlay.default_channel_key = default_channel_key
         overlay.default_channel_y_key = default_channel_y_key
+        if setup_config:
+            self._apply_overlay_config_to_model(overlay, setup_config, assets or {})
 
         if overlay_type == "bar":
-            overlay.bar_label = title
+            if setup_config is None:
+                overlay.bar_label = title
             if bar_color is not None:
                 overlay.bar_color = bar_color
             widget.set_label(overlay.bar_label)
@@ -1520,11 +1735,43 @@ class MainWindow(QMainWindow):
             "relative_align": default_relative_align,
         }
         self._video_player.add_overlay(widget, key, default=default)
+        self._apply_overlay_proxy_config(key, setup_config)
 
     def _next_overlay_key(self, overlay_type):
         count = self._overlay_type_counters.get(overlay_type, 0) + 1
         self._overlay_type_counters[overlay_type] = count
         return f"{overlay_type}_{count}"
+
+    def _register_overlay_key_counter(self, overlay_type, key):
+        prefix = f"{overlay_type}_"
+        if not key.startswith(prefix):
+            return
+        suffix = key[len(prefix) :]
+        if not suffix.isdigit():
+            return
+        self._overlay_type_counters[overlay_type] = max(
+            self._overlay_type_counters.get(overlay_type, 0),
+            int(suffix),
+        )
+
+    def _apply_overlay_proxy_config(self, key, setup_config):
+        if not setup_config:
+            return
+        proxy = self._video_player.get_overlay_proxy(key)
+        if proxy is None:
+            return
+        proxy.setScale(float(setup_config.get("scale", 1.0)))
+        proxy.setOpacity(float(setup_config.get("opacity", 1.0)))
+        position = setup_config.get("position")
+        if (
+            isinstance(position, dict)
+            and position.get("x") is not None
+            and position.get("y") is not None
+        ):
+            self._video_player.set_overlay_position(
+                key,
+                QPointF(float(position["x"]), float(position["y"])),
+            )
 
     def _apply_global_background(self):
         for overlay in self._overlays.values():
@@ -1593,7 +1840,12 @@ class MainWindow(QMainWindow):
                 f" border-color: {T.BORDER_SUBTLE}; }}"
             )
             edit_button.clicked.connect(lambda _checked, k=key: self._start_overlay_edit(k))
-            edit_button.setEnabled(overlay.enabled)
+            edit_button.setEnabled(True)
+            validation_error = getattr(overlay, "validation_error", "")
+            if validation_error:
+                row_widget.setToolTip(validation_error)
+                cb.setToolTip(validation_error)
+                edit_button.setToolTip(validation_error)
 
             self._overlay_checkboxes[key] = cb
             self._overlay_edit_buttons[key] = edit_button
@@ -1606,64 +1858,19 @@ class MainWindow(QMainWindow):
         if not overlay_type:
             return
 
+        overlay_config = self._overlay_default_config(overlay_type)
         if overlay_type == "bar":
-            title = "Bar"
             relative_to = "gauge"
             for key in reversed(self._overlay_order):
                 if self._overlays[key].type == "bar":
                     relative_to = key
                     break
-            self._add_overlay_instance(
-                "bar",
-                title=title,
-                default_anchor="bottom_right",
-                default_relative_to=relative_to,
-                default_relative_align="left",
-            )
-        elif overlay_type == "text":
-            self._add_overlay_instance(
-                "text",
-                title="Text",
-                default_anchor="top_left",
-            )
-        elif overlay_type == "logo":
-            self._add_overlay_instance(
-                "logo",
-                title="Logo",
-                default_anchor="top_right",
-            )
-        elif overlay_type == "gg":
-            self._add_overlay_instance(
-                "gg",
-                title="G-G Diagram",
-                default_anchor="top_left",
-                default_channel_key="LonG",
-                default_channel_y_key="LatG",
-            )
-        elif overlay_type == "gps":
-            self._add_overlay_instance(
-                "gps",
-                title="GPS Track",
-                default_anchor="bottom_left",
-                default_channel_key="Speed",
-            )
+            overlay_config.setdefault("placement", {})["relative_to"] = relative_to
+
+        self._add_overlay_from_config(overlay_config, self._default_setup.get("assets", {}))
+        if overlay_type == "gps":
             if self._telemetry_data is not None:
                 self._setup_gps_track()
-        elif overlay_type == "input_hud":
-            self._add_overlay_instance(
-                "input_hud",
-                title="Input HUD",
-                default_anchor="bottom_right",
-                default_channel_key="Throttle",
-                default_channel_y_key="Brake",
-            )
-        elif overlay_type == "gauge":
-            self._add_overlay_instance(
-                "gauge",
-                title="Gauge Overlay",
-                default_anchor="bottom_left",
-                default_channel_key="RPM",
-            )
 
         self._refresh_overlay_list()
 
@@ -1684,6 +1891,210 @@ class MainWindow(QMainWindow):
     def _on_overlay_position_changed(self, key, _pos):
         if self._edit_overlay_key == key:
             self._settings_panel.refresh_position()
+
+    def save_overlay_setup(self):
+        path, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Save Overlay Setup",
+            "",
+            "Overlay Setup (*.json);;JSON Files (*.json);;All Files (*)",
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            data = setup_from_state(
+                self._overlays,
+                self._overlay_order,
+                self._video_player,
+                self._telemetry_data,
+            )
+            save_setup(path, data)
+        except OverlaySetupError as exc:
+            QMessageBox.warning(self, "Overlay Setup", str(exc))
+            return
+        self.statusBar().showMessage(f"Saved overlay setup: {path}", 4000)
+
+    def load_overlay_setup(self):
+        if self._telemetry_data is None:
+            QMessageBox.warning(
+                self,
+                "Overlay Setup",
+                "Parse telemetry data before loading an overlay setup.",
+            )
+            return
+        path, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Load Overlay Setup",
+            "",
+            "Overlay Setup (*.json);;JSON Files (*.json);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            data = load_setup(path)
+            warnings = self._replace_overlay_setup(data)
+        except OverlaySetupError as exc:
+            QMessageBox.warning(self, "Overlay Setup", str(exc))
+            return
+        self._show_setup_warnings(warnings)
+        self.statusBar().showMessage(f"Loaded overlay setup: {path}", 4000)
+
+    def reset_overlay_setup(self):
+        warnings = self._replace_overlay_setup(
+            self._default_setup,
+            require_telemetry=False,
+        )
+        self._show_setup_warnings(warnings)
+        self.statusBar().showMessage("Reset overlay setup to defaults.", 4000)
+
+    def _show_setup_warnings(self, warnings):
+        if not warnings:
+            return
+        QMessageBox.warning(
+            self,
+            "Overlay Setup",
+            "The setup loaded, but some items need manual fixes:\n\n" + "\n".join(warnings),
+        )
+
+    def _replace_overlay_setup(self, data, require_telemetry=True):
+        if require_telemetry and self._telemetry_data is None:
+            raise OverlaySetupError("Parse telemetry data before loading an overlay setup.")
+
+        warnings = []
+        invalid_math = set()
+        if self._telemetry_data is not None:
+            invalid_math, math_warnings = self._replace_math_channels(data.get("math_channels", []))
+            warnings.extend(math_warnings)
+            self._map_channels()
+            self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
+            self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+            self._update_info_panel()
+
+        self._clear_overlay_instances()
+        for overlay_config in data.get("overlays", []):
+            self._add_overlay_from_config(overlay_config, data.get("assets", {}))
+
+        if self._telemetry_data is not None:
+            self._setup_gps_track()
+            warnings.extend(self._disable_invalid_overlay_references(invalid_math))
+            self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
+            self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
+            self._update_info_panel()
+
+        self._refresh_overlay_list()
+        self._video_player.refresh_overlay_visibility()
+        telemetry_time = self._video_player.current_time + self._sync_offset
+        self._update_overlays_at_time(telemetry_time)
+        return warnings
+
+    def _clear_overlay_instances(self):
+        if self._edit_overlay_key:
+            self._exit_overlay_edit(save=False)
+        self._video_player.clear_overlays()
+        self._overlays.clear()
+        self._overlay_order.clear()
+        self._overlay_type_counters.clear()
+        self._overlay_checkboxes = {}
+        self._overlay_edit_buttons = {}
+
+    def _replace_math_channels(self, math_channels):
+        self._telemetry_data.clear_derived_channels()
+        warnings = []
+        invalid_names = set()
+        pending = [item for item in math_channels if isinstance(item, dict)]
+
+        while pending:
+            next_pending = []
+            progressed = False
+            for item in pending:
+                name = (item.get("name") or "").strip()
+                formula = item.get("formula") or ""
+                base_channel = item.get("base_channel")
+                if not name:
+                    warnings.append("Math channel with no name was skipped.")
+                    continue
+                try:
+                    values, frequency, references = evaluate_formula_samples(
+                        self._telemetry_data,
+                        formula,
+                        base_channel,
+                    )
+                    self._telemetry_data.add_derived_channel(
+                        name,
+                        values,
+                        unit=item.get("unit"),
+                        frequency=frequency,
+                        overwrite=True,
+                        formula=formula,
+                        base_channel=base_channel,
+                        references=references,
+                    )
+                    progressed = True
+                except (FormulaError, ValueError) as exc:
+                    next_pending.append((item, str(exc)))
+
+            if not next_pending:
+                break
+            if not progressed:
+                for item, reason in next_pending:
+                    name = item.get("name") or "Unnamed math channel"
+                    invalid_names.add(name)
+                    warnings.append(f'Math channel "{name}" is invalid: {reason}')
+                break
+            pending = [item for item, _reason in next_pending]
+
+        self._map_channels()
+        return invalid_names, warnings
+
+    def _disable_invalid_overlay_references(self, invalid_math):
+        warnings = []
+        for overlay in self._overlays.values():
+            missing = self._missing_overlay_channels(overlay, invalid_math)
+            if not missing:
+                continue
+            overlay.enabled = False
+            overlay.widget.setVisible(False)
+            overlay.validation_error = "Missing or invalid channels: " + ", ".join(missing)
+            warnings.append(f'"{overlay.title}" was disabled: {overlay.validation_error}')
+        return warnings
+
+    def _missing_overlay_channels(self, overlay, invalid_math):
+        missing = []
+        for channel_name in self._overlay_channel_references(overlay):
+            if self._channel_reference_valid(channel_name, invalid_math):
+                continue
+            missing.append(channel_name)
+        return missing
+
+    def _overlay_channel_references(self, overlay):
+        if overlay.type == "logo":
+            return []
+        if overlay.type == "gg":
+            return [
+                overlay.channel or overlay.default_channel_key,
+                overlay.channel_y or overlay.default_channel_y_key,
+            ]
+        if overlay.type == "input_hud":
+            return [
+                overlay.input_hud_throttle_channel,
+                overlay.input_hud_brake_channel,
+                overlay.input_hud_steering_channel,
+            ]
+        return [overlay.channel or overlay.default_channel_key]
+
+    def _channel_reference_valid(self, channel_name, invalid_math):
+        if not channel_name:
+            return True
+        if channel_name in invalid_math:
+            return False
+        if self._telemetry_data is None:
+            return True
+        if channel_name in self._telemetry_data.channels:
+            return True
+        mapped = self._channel_map.get(channel_name)
+        return mapped in self._telemetry_data.channels if mapped else False
 
     def _value_for_mapped_channel(self, values, channel_or_key, fallback_key):
         channel = channel_or_key
@@ -1809,13 +2220,13 @@ class MainWindow(QMainWindow):
         overlay.widget.setVisible(overlay.enabled)
         self._video_player.refresh_overlay_visibility()
         if key in self._overlay_edit_buttons:
-            self._overlay_edit_buttons[key].setEnabled(overlay.enabled)
+            self._overlay_edit_buttons[key].setEnabled(True)
         if not overlay.enabled and self._edit_overlay_key == key:
             self._cancel_overlay_edit()
 
     def _start_overlay_edit(self, key):
         overlay = self._overlays.get(key)
-        if overlay is None or not overlay.enabled:
+        if overlay is None:
             return
         self._edit_overlay_key = key
         proxy = self._video_player.get_overlay_proxy(key)
@@ -1861,7 +2272,7 @@ class MainWindow(QMainWindow):
             checkbox.setChecked(overlay.enabled)
             checkbox.blockSignals(False)
         if button:
-            button.setEnabled(overlay.enabled)
+            button.setEnabled(True)
         self._video_player.relayout_overlays()
 
     def _on_plot_time_clicked(self, time):
@@ -2081,7 +2492,7 @@ class MainWindow(QMainWindow):
                     if overlay.key in self._overlay_checkboxes:
                         self._overlay_checkboxes[overlay.key].setEnabled(False)
                     if overlay.key in self._overlay_edit_buttons:
-                        self._overlay_edit_buttons[overlay.key].setEnabled(False)
+                        self._overlay_edit_buttons[overlay.key].setEnabled(True)
         else:
             for overlay in gps_overlays:
                 overlay.enabled = False
@@ -2089,7 +2500,7 @@ class MainWindow(QMainWindow):
                 if overlay.key in self._overlay_checkboxes:
                     self._overlay_checkboxes[overlay.key].setEnabled(False)
                 if overlay.key in self._overlay_edit_buttons:
-                    self._overlay_edit_buttons[overlay.key].setEnabled(False)
+                    self._overlay_edit_buttons[overlay.key].setEnabled(True)
 
     def _populate_channel_checkboxes(self, channel_names):
         self._all_channel_names = sorted(channel_names, key=lambda v: v.lower())

@@ -90,8 +90,10 @@ class OverlayInstance:
         self.default_anchor = "top_left"
         self.default_padding = (20, 20)
         self.default_relative_to = None
+        self.default_relative_align = "left"
         self.default_channel_key = None
         self.default_channel_y_key = None
+        self.logo_asset_id = None
 
     def apply_background(self, color, opacity):
         if hasattr(self.widget, "set_background"):

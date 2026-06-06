@@ -444,8 +444,19 @@ class VideoPlayer(QWidget):
                 del self._overlays[key]
                 if key in self._overlay_keys:
                     self._overlay_keys.remove(key)
+                self._overlay_user_positions.pop(key, None)
+                self._overlay_defaults.pop(key, None)
                 widget.setParent(None)
                 break
+
+    def clear_overlays(self):
+        for widget, proxy in list(self._overlays.values()):
+            self._scene.removeItem(proxy)
+            widget.setParent(None)
+        self._overlays.clear()
+        self._overlay_keys.clear()
+        self._overlay_user_positions.clear()
+        self._overlay_defaults.clear()
 
     def get_overlay(self, key):
         if key in self._overlays:

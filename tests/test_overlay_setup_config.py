@@ -1,0 +1,118 @@
+import base64
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PyQt6.QtGui import QColor
+
+from models.channel import Channel
+from models.overlay_instance import OverlayInstance
+from models.telemetry_data import TelemetryData
+from utils.overlay_setup_config import (
+    OverlaySetupError,
+    color_from_hex,
+    color_to_hex,
+    encode_asset,
+    load_default_setup,
+    overlay_to_dict,
+    save_setup,
+    setup_from_state,
+    validate_setup,
+    write_asset,
+)
+
+
+ONE_BY_ONE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGA"
+    "WjR9awAAAABJRU5ErkJggg=="
+)
+
+
+class OverlaySetupConfigTest(unittest.TestCase):
+    def test_default_setup_loads_and_covers_editable_overlay_types(self):
+        setup = load_default_setup()
+
+        self.assertEqual(setup["schema_version"], 1)
+        self.assertEqual(
+            set(setup["overlay_defaults"]),
+            {"gauge", "input_hud", "gg", "gps", "bar", "text", "logo"},
+        )
+        self.assertEqual(
+            [item["key"] for item in setup["overlays"]],
+            ["gauge", "input_hud", "gg", "gps"],
+        )
+
+    def test_unsupported_schema_version_is_rejected(self):
+        with self.assertRaises(OverlaySetupError):
+            validate_setup({"schema_version": 999, "overlays": []})
+
+    def test_color_helpers_are_stable_hex(self):
+        self.assertEqual(color_to_hex(QColor("#F2D86B")), "#f2d86b")
+        self.assertEqual(color_from_hex("not-a-color", "#123456").name(), "#123456")
+
+    def test_logo_asset_encode_and_write_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            image_path = Path(tmp_dir) / "logo.png"
+            image_path.write_bytes(ONE_BY_ONE_PNG)
+
+            asset = encode_asset(str(image_path))
+            output_path = write_asset("logo_asset", asset, Path(tmp_dir) / "decoded")
+
+            self.assertEqual(asset["filename"], "logo.png")
+            self.assertEqual(asset["mime_type"], "image/png")
+            self.assertEqual(Path(output_path).read_bytes(), ONE_BY_ONE_PNG)
+
+    def test_overlay_to_dict_preserves_text_settings(self):
+        overlay = OverlayInstance("text_1", "text", "Text", object())
+        overlay.channel = "Oil Temp"
+        overlay.text_format = "OIL {value:.1f}"
+        overlay.text_color = QColor("#abcdef")
+        overlay.text_graph_line_color = QColor("#fedcba")
+        overlay.text_graph_min = 10.0
+        overlay.text_graph_max = 140.0
+
+        data = overlay_to_dict(overlay, video_player=None)
+
+        self.assertEqual(data["channels"]["primary"], "Oil Temp")
+        self.assertEqual(data["settings"]["format"], "OIL {value:.1f}")
+        self.assertEqual(data["settings"]["text_color"], "#abcdef")
+        self.assertEqual(data["settings"]["graph_line_color"], "#fedcba")
+        self.assertEqual(data["settings"]["graph_min"], 10.0)
+        self.assertEqual(data["settings"]["graph_max"], 140.0)
+
+    def test_setup_from_state_serializes_math_channels(self):
+        telemetry = TelemetryData()
+        telemetry.channels["Speed"] = Channel("Speed", np.array([1.0, 2.0]), "km/h", 1)
+        telemetry.add_derived_channel(
+            "Speed mph",
+            np.array([0.62, 1.24]),
+            unit="mph",
+            frequency=1,
+            overwrite=True,
+            formula='ch("Speed") * 0.621371',
+            base_channel="Speed",
+            references=["Speed"],
+        )
+
+        setup = setup_from_state({}, [], video_player=None, telemetry_data=telemetry)
+
+        self.assertEqual(setup["math_channels"][0]["name"], "Speed mph")
+        self.assertEqual(setup["math_channels"][0]["references"], ["Speed"])
+
+    def test_save_setup_accepts_unknown_optional_fields(self):
+        setup = {
+            "schema_version": 1,
+            "overlays": [],
+            "math_channels": [],
+            "assets": {},
+            "human_note": "editable",
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "setup.json"
+            save_setup(path, setup)
+            self.assertTrue(path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
