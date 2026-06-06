@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "overlay_defaults": {
+    "gauge": {
+      "type": "gauge",
+      "title": "Gauge Overlay",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "primary": "RPM"
+      },
+      "placement": {
+        "anchor": "bottom_left",
+        "padding": [20, 20],
+        "relative_to": null,
+        "relative_align": "left"
+      },
+      "background": {
+        "override": false,
+        "color": "#ebebeb",
+        "opacity": 0.35
+      },
+      "settings": {
+        "speed_unit_text": "km/h",
+        "rpm_label_text": "RPM \u00d7 100",
+        "min_rpm": 0,
+        "max_rpm": 12000,
+        "minor_tick_rpm": 250,
+        "major_tick_rpm": 1000,
+        "label_divisor": 1000,
+        "shift_lights_enabled": true,
+        "shift_start_rpm": 7000,
+        "shift_end_rpm": 10000,
+        "shift_yellow_color": "#f2d86b",
+        "shift_orange_color": "#ff9a3c",
+        "shift_red_color": "#e83030"
+      }
+    },
+    "input_hud": {
+      "type": "input_hud",
+      "title": "Input HUD",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "throttle": "Throttle",
+        "brake": "Brake",
+        "steering": "Steering"
+      },
+      "placement": {
+        "anchor": "bottom_right",
+        "padding": [20, 20],
+        "relative_to": "gauge",
+        "relative_align": "left"
+      },
+      "background": {
+        "override": true,
+        "color": "#090a0c",
+        "opacity": 0.78
+      },
+      "settings": {
+        "history_seconds": 4.0,
+        "steering_degrees_range": 450.0
+      }
+    },
+    "gg": {
+      "type": "gg",
+      "title": "G-G Diagram",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "x": "LonG",
+        "y": "LatG"
+      },
+      "placement": {
+        "anchor": "top_left",
+        "padding": [20, 20],
+        "relative_to": null,
+        "relative_align": "left"
+      },
+      "background": {
+        "override": true,
+        "color": "#1c1f26",
+        "opacity": 0.9
+      },
+      "settings": {
+        "max_g": 2.0,
+        "show_axes": true,
+        "x_title": "Long G",
+        "y_title": "Lat G",
+        "tail_seconds": 3.0,
+        "major_tick": 1.0,
+        "minor_tick": 0.5,
+        "x_transform": "x",
+        "y_transform": "x"
+      }
+    },
+    "gps": {
+      "type": "gps",
+      "title": "GPS Track",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "primary": "Speed"
+      },
+      "placement": {
+        "anchor": "bottom_left",
+        "padding": [20, 20],
+        "relative_to": null,
+        "relative_align": "left"
+      },
+      "background": {
+        "override": true,
+        "color": "#141414",
+        "opacity": 0.9
+      },
+      "settings": {
+        "window_before": 10.0,
+        "window_after": 10.0,
+        "arrow_size": 70,
+        "speedometer_size": 100,
+        "speed_label": "km/h"
+      }
+    },
+    "bar": {
+      "type": "bar",
+      "title": "Bar",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "primary": null
+      },
+      "placement": {
+        "anchor": "bottom_right",
+        "padding": [20, 20],
+        "relative_to": "gauge",
+        "relative_align": "left"
+      },
+      "background": {
+        "override": false,
+        "color": "#ebebeb",
+        "opacity": 0.35
+      },
+      "settings": {
+        "orientation": "vertical",
+        "min": 0.0,
+        "max": 100.0,
+        "color": "#2ecc71",
+        "label": "Bar",
+        "show_value": true,
+        "value_format": "{value:.0f}%",
+        "width": 90,
+        "height": 110,
+        "size_overridden": false
+      }
+    },
+    "text": {
+      "type": "text",
+      "title": "Text",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {
+        "primary": null
+      },
+      "placement": {
+        "anchor": "top_left",
+        "padding": [20, 20],
+        "relative_to": null,
+        "relative_align": "left"
+      },
+      "background": {
+        "override": true,
+        "color": "#000000",
+        "opacity": 1.0
+      },
+      "settings": {
+        "format": "{value}",
+        "title": "",
+        "text_color": "#ffffff",
+        "text_size": 16,
+        "title_size": 16,
+        "title_size_overridden": false,
+        "show_graph": true,
+        "graph_min": 0.0,
+        "graph_max": 100.0,
+        "graph_line_color": "#ff6b35",
+        "graph_show_minor": false,
+        "graph_minor_interval": 10.0,
+        "history_seconds": 4.0
+      }
+    },
+    "logo": {
+      "type": "logo",
+      "title": "Logo",
+      "enabled": true,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "channels": {},
+      "placement": {
+        "anchor": "top_right",
+        "padding": [20, 20],
+        "relative_to": null,
+        "relative_align": "left"
+      },
+      "background": {
+        "override": false,
+        "color": "#ebebeb",
+        "opacity": 0.35
+      },
+      "settings": {
+        "width": 180,
+        "height": 100,
+        "logo_asset_id": null
+      }
+    }
+  },
+  "math_channels": [],
+  "overlays": [
+    {
+      "key": "gauge",
+      "type": "gauge"
+    },
+    {
+      "key": "input_hud",
+      "type": "input_hud"
+    },
+    {
+      "key": "gg",
+      "type": "gg"
+    },
+    {
+      "key": "gps",
+      "type": "gps"
+    }
+  ],
+  "assets": {}
+}

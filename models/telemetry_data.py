@@ -115,6 +115,12 @@ class TelemetryData:
         }
         return channel
 
+    def clear_derived_channels(self):
+        for name in list(self._derived_channel_names):
+            self._channels.pop(name, None)
+        self._derived_channel_names.clear()
+        self._derived_channel_definitions.clear()
+
     def get_values_at_time(self, time):
         values = {}
         for name, channel in self._channels.items():
