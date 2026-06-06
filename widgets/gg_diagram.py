@@ -101,6 +101,28 @@ class GGDiagram(QWidget):
 
         self.update()
 
+    def set_history_window(self, center_time, samples):
+        center_time = self._safe_float(center_time)
+        self._last_time = center_time
+        self._trail = []
+
+        for timestamp, lat_g, long_g in samples:
+            timestamp = self._safe_float(timestamp)
+            if timestamp < center_time - self._tail_seconds or timestamp > center_time:
+                continue
+            self._trail.append(
+                (timestamp, self._safe_float(lat_g), self._safe_float(long_g))
+            )
+
+        self._trail.sort(key=lambda sample: sample[0])
+        if self._trail:
+            _, self._lat_g, self._long_g = self._trail[-1]
+        else:
+            self._lat_g = 0.0
+            self._long_g = 0.0
+
+        self.update()
+
     # ---------------------------------------------------------------- Paint
     def paintEvent(self, a0):
         painter = QPainter(self)

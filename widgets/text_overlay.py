@@ -58,6 +58,32 @@ class TextOverlay(QWidget):
         self._fit_compact_width_to_text()
         self.update()
 
+    def set_history_window(self, center_time, value, samples, resize=True):
+        center_time = self._safe_float(center_time)
+        if not math.isfinite(center_time):
+            center_time = 0.0
+
+        self._last_time = center_time
+        self._value = value
+        self._history = []
+
+        for timestamp, sample_value in samples:
+            timestamp = self._safe_float(timestamp)
+            numeric_value = self._safe_float(sample_value)
+            if (
+                not math.isfinite(timestamp)
+                or not math.isfinite(numeric_value)
+                or timestamp < center_time - self._history_seconds
+                or timestamp > center_time
+            ):
+                continue
+            self._history.append((timestamp, numeric_value))
+
+        self._history.sort(key=lambda sample: sample[0])
+        if resize:
+            self._fit_compact_width_to_text()
+        self.update()
+
     def set_format(self, fmt):
         self._format = fmt if fmt else "{value}"
         self.update()

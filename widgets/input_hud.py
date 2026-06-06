@@ -71,6 +71,39 @@ class InputHud(QWidget):
         self._prune_history(timestamp)
         self.update()
 
+    def set_history_window(self, center_time, samples):
+        center_time = self._safe_float(center_time)
+        self._last_time = center_time
+        self._history = []
+
+        for timestamp, throttle, brake, steering_angle in samples:
+            timestamp = self._safe_float(timestamp)
+            if (
+                timestamp < center_time - self._history_seconds
+                or timestamp > center_time
+            ):
+                continue
+            self._history.append(
+                (
+                    timestamp,
+                    self._normalize_pedal(throttle),
+                    self._normalize_pedal(brake),
+                    self._normalize_steering(steering_angle),
+                )
+            )
+
+        self._history.sort(key=lambda sample: sample[0])
+        if self._history:
+            _, self._throttle, self._brake, self._steering = self._history[-1]
+            self._smoothed_steering = self._steering
+        else:
+            self._throttle = 0.0
+            self._brake = 0.0
+            self._steering = 0.0
+            self._smoothed_steering = 0.0
+
+        self.update()
+
     def paintEvent(self, a0):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

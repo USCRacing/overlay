@@ -2104,6 +2104,59 @@ class MainWindow(QMainWindow):
             channel = self._channel_map.get(fallback_key)
         return values.get(channel, 0.0) if channel else 0.0
 
+    def _resolve_channel_name(self, channel_or_key, fallback_key=None):
+        if self._telemetry_data is None:
+            return None
+
+        candidates = []
+        if channel_or_key:
+            candidates.append(channel_or_key)
+            mapped = self._channel_map.get(channel_or_key)
+            if mapped:
+                candidates.append(mapped)
+        if fallback_key:
+            candidates.append(fallback_key)
+            mapped = self._channel_map.get(fallback_key)
+            if mapped:
+                candidates.append(mapped)
+
+        for name in candidates:
+            if name in self._telemetry_data.channels:
+                return name
+        return None
+
+    def _value_for_channel_at_time(self, channel_name, time, default=0.0):
+        if self._telemetry_data is None or not channel_name:
+            return default
+
+        channel = self._telemetry_data.get_channel(channel_name)
+        if channel is None:
+            return default
+        try:
+            value = channel.get_value_at_time(time)
+        except (IndexError, ValueError):
+            return default
+        return default if value is None else value
+
+    def _history_times_for_channels(self, channel_names, start_time, end_time):
+        times = [float(end_time)]
+        if self._telemetry_data is None:
+            return times
+
+        for channel_name in set(name for name in channel_names if name):
+            channel = self._telemetry_data.get_channel(channel_name)
+            if channel is None:
+                continue
+            try:
+                time_array = channel.get_time_array()
+            except ValueError:
+                continue
+            start_idx = int(time_array.searchsorted(start_time, side="left"))
+            end_idx = int(time_array.searchsorted(end_time, side="right"))
+            times.extend(float(timestamp) for timestamp in time_array[start_idx:end_idx])
+
+        return sorted(set(timestamp for timestamp in times if math.isfinite(timestamp)))
+
     def _update_overlays_at_time(self, time, for_export=False):
         if self._telemetry_data is None:
             return
@@ -2132,17 +2185,35 @@ class MainWindow(QMainWindow):
                         overlay.widget.set_speed(value)
 
             elif overlay.type == "gg":
-                x_channel = overlay.channel
-                y_channel = overlay.channel_y
-                if x_channel is None and overlay.default_channel_key:
-                    x_channel = self._channel_map.get(overlay.default_channel_key)
-                if y_channel is None and overlay.default_channel_y_key:
-                    y_channel = self._channel_map.get(overlay.default_channel_y_key)
-                lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
-                lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
-                lon_g = _apply_gg_transform(lon_g, overlay.gg_x_transform)
-                lat_g = _apply_gg_transform(lat_g, overlay.gg_y_transform)
-                overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
+                x_channel = self._resolve_channel_name(
+                    overlay.channel, overlay.default_channel_key
+                )
+                y_channel = self._resolve_channel_name(
+                    overlay.channel_y, overlay.default_channel_y_key
+                )
+                if for_export:
+                    start_time = time - overlay.gg_tail_seconds
+                    sample_times = self._history_times_for_channels(
+                        [x_channel, y_channel], start_time, time
+                    )
+                    samples = []
+                    for sample_time in sample_times:
+                        lon_g = self._value_for_channel_at_time(x_channel, sample_time)
+                        lat_g = self._value_for_channel_at_time(y_channel, sample_time)
+                        samples.append(
+                            (
+                                sample_time,
+                                _apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
+                                _apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
+                            )
+                        )
+                    overlay.widget.set_history_window(time, samples)
+                else:
+                    lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
+                    lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
+                    lon_g = _apply_gg_transform(lon_g, overlay.gg_x_transform)
+                    lat_g = _apply_gg_transform(lat_g, overlay.gg_y_transform)
+                    overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
 
             elif overlay.type == "bar":
                 channel = overlay.channel
@@ -2154,33 +2225,61 @@ class MainWindow(QMainWindow):
                 overlay.widget.set_value(value)
 
             elif overlay.type == "input_hud":
-                throttle_channel = getattr(overlay, "input_hud_throttle_channel", "Throttle")
-                brake_channel = getattr(overlay, "input_hud_brake_channel", "Brake")
-                steering_channel = getattr(overlay, "input_hud_steering_channel", "Steering")
+                throttle_ref = getattr(overlay, "input_hud_throttle_channel", "Throttle")
+                brake_ref = getattr(overlay, "input_hud_brake_channel", "Brake")
+                steering_ref = getattr(overlay, "input_hud_steering_channel", "Steering")
+                throttle_channel = (
+                    None
+                    if throttle_ref is None
+                    else self._resolve_channel_name(throttle_ref, "Throttle")
+                )
+                brake_channel = (
+                    None
+                    if brake_ref is None
+                    else self._resolve_channel_name(brake_ref, "Brake")
+                )
+                steering_channel = (
+                    None
+                    if steering_ref is None
+                    else self._resolve_channel_name(steering_ref, "Steering")
+                )
 
-                throttle = (
-                    0.0
-                    if throttle_channel is None
-                    else self._value_for_mapped_channel(values, throttle_channel, "Throttle")
-                )
-                brake = (
-                    0.0
-                    if brake_channel is None
-                    else self._value_for_mapped_channel(values, brake_channel, "Brake")
-                )
-                steering = (
-                    0.0
-                    if steering_channel is None
-                    else self._value_for_mapped_channel(values, steering_channel, "Steering")
-                )
-                overlay.widget.set_inputs(throttle, brake, steering, time)
+                if for_export:
+                    start_time = time - overlay.input_hud_history_seconds
+                    sample_times = self._history_times_for_channels(
+                        [throttle_channel, brake_channel, steering_channel],
+                        start_time,
+                        time,
+                    )
+                    samples = [
+                        (
+                            sample_time,
+                            self._value_for_channel_at_time(throttle_channel, sample_time),
+                            self._value_for_channel_at_time(brake_channel, sample_time),
+                            self._value_for_channel_at_time(steering_channel, sample_time),
+                        )
+                        for sample_time in sample_times
+                    ]
+                    overlay.widget.set_history_window(time, samples)
+                else:
+                    throttle = values.get(throttle_channel, 0.0) if throttle_channel else 0.0
+                    brake = values.get(brake_channel, 0.0) if brake_channel else 0.0
+                    steering = values.get(steering_channel, 0.0) if steering_channel else 0.0
+                    overlay.widget.set_inputs(throttle, brake, steering, time)
 
             elif overlay.type == "text":
-                channel = overlay.channel
-                if channel is None and overlay.default_channel_key:
-                    channel = self._channel_map.get(overlay.default_channel_key)
+                channel = self._resolve_channel_name(overlay.channel, overlay.default_channel_key)
                 value = values.get(channel) if channel else None
-                overlay.widget.set_value(value, time)
+                if for_export:
+                    start_time = time - overlay.text_history_seconds
+                    sample_times = self._history_times_for_channels([channel], start_time, time)
+                    samples = [
+                        (sample_time, self._value_for_channel_at_time(channel, sample_time, None))
+                        for sample_time in sample_times
+                    ]
+                    overlay.widget.set_history_window(time, value, samples, resize=False)
+                else:
+                    overlay.widget.set_value(value, time)
 
             elif overlay.type == "gps":
                 channel = overlay.channel
