@@ -94,7 +94,7 @@ class BarOverlay(QWidget):
     def _format_value(self) -> str:
         try:
             return self._value_format.format(value=self._value)
-        except (ValueError, KeyError):
+        except Exception:
             return str(self._value)
 
     # ---------------------------------------------------------------- Paint
