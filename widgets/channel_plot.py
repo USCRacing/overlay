@@ -8,6 +8,7 @@ import utils.theme as T
 
 
 DEFAULT_VIEW_SECONDS = 60.0
+MIN_SELECTION_WIDTH = 0.001
 
 
 def format_plot_value(value):
@@ -294,15 +295,11 @@ class ChannelPlot(QWidget):
 
     def set_selection_window(self, start_time, end_time, emit=False):
         if self._selection_updating:
-            return
-        start_time, end_time = self._clamp_region(start_time, end_time)
-        width = max(0.001, end_time - start_time)
-        max_width = self._max_time_span()
-        if max_width is not None:
-            width = min(width, max_width)
+            return self._last_region if self._last_region is not None else (start_time, end_time)
+
+        width = self._selection_window_width(start_time, end_time)
         self._selection_width = width
-        end_time = start_time + width
-        start_time, end_time = self._clamp_region(start_time, end_time)
+        start_time, end_time = self._clamp_region_to_width(start_time, width)
         self._lock_window = True
 
         if self._selection_region is not None:
@@ -312,6 +309,7 @@ class ChannelPlot(QWidget):
             self._last_region = (start_time, end_time)
         if emit:
             self.selection_moved.emit(start_time, end_time)
+        return start_time, end_time
 
     def _apply_view_window(self, start_time, end_time):
         if self._time_array is not None and len(self._time_array) > 0:
@@ -389,19 +387,37 @@ class ChannelPlot(QWidget):
         self._selection_region.setBounds((min_time, max_time))
 
     def _clamp_region(self, start_time, end_time):
-        if self._time_array is not None and len(self._time_array) > 0:
-            min_time = float(self._time_array[0])
-            max_time = float(self._time_array[-1])
-            start_time = max(min_time, start_time)
-            end_time = min(max_time, end_time)
-            if end_time <= start_time:
-                end_time = min(max_time, start_time + 0.001)
-        return start_time, end_time
+        width = self._selection_window_width(start_time, end_time)
+        return self._clamp_region_to_width(start_time, width)
 
-    def _max_time_span(self):
+    def _selection_window_width(self, start_time, end_time):
+        width = end_time - start_time
+        if not np.isfinite(width) or width <= 0:
+            return MIN_SELECTION_WIDTH
+        return max(MIN_SELECTION_WIDTH, float(width))
+
+    def _clamp_region_to_width(self, start_time, width):
+        if not np.isfinite(start_time):
+            start_time = 0.0
+        if not np.isfinite(width) or width <= 0:
+            width = MIN_SELECTION_WIDTH
+
         if self._time_array is None or len(self._time_array) == 0:
-            return None
-        return float(self._time_array[-1]) - float(self._time_array[0])
+            return start_time, start_time + width
+
+        min_time = float(self._time_array[0])
+        max_time = float(self._time_array[-1])
+        if not (np.isfinite(min_time) and np.isfinite(max_time)):
+            return start_time, start_time + width
+
+        span = max_time - min_time
+        if span <= 0:
+            return min_time, max_time
+
+        visible_width = min(width, span)
+        max_start = max_time - visible_width
+        start_time = max(min_time, min(max_start, start_time))
+        return start_time, start_time + visible_width
 
     def _on_region_changed(self):
         if self._selection_updating:
