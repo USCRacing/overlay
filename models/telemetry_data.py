@@ -10,6 +10,7 @@ class TelemetryData:
         self._metadata = {}
         self._duration = 0.0
         self._ld_data = None
+        self._skipped_channels = []
 
     @property
     def channels(self):
@@ -18,6 +19,10 @@ class TelemetryData:
     @property
     def metadata(self):
         return self._metadata
+
+    @property
+    def skipped_channels(self):
+        return list(self._skipped_channels)
 
     @property
     def duration(self):
@@ -34,6 +39,14 @@ class TelemetryData:
     def load_from_ld(self, filepath):
         import sys
         import os
+
+        self._channels = {}
+        self._derived_channel_names = set()
+        self._derived_channel_definitions = {}
+        self._metadata = {}
+        self._duration = 0.0
+        self._ld_data = None
+        self._skipped_channels = []
 
         sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
         from parsers.ldparser import ldData
@@ -58,7 +71,8 @@ class TelemetryData:
         for chan in self._ld_data.channs:
             try:
                 data = chan.data
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError) as exc:
+                self._skipped_channels.append((getattr(chan, "name", "Unknown"), str(exc)))
                 continue
 
             freq = chan.freq if hasattr(chan, "freq") and chan.freq > 0 else 100
@@ -66,6 +80,11 @@ class TelemetryData:
 
             ch = Channel(name=chan.name, data=data, unit=unit, frequency=freq)
             self._channels[chan.name] = ch
+
+        if not self._channels:
+            if self._skipped_channels:
+                raise ValueError("No readable telemetry channels were found.")
+            raise ValueError("The file did not contain any telemetry channels.")
 
         if self._channels:
             first_channel = next(iter(self._channels.values()))
