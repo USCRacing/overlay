@@ -607,7 +607,8 @@ def read_channels(f_, meta_ptr):
 
 
 def read_ldfile(f_):
-    head_ = ldHead.fromfile(open(f_, "rb"))
+    with open(f_, "rb") as file_obj:
+        head_ = ldHead.fromfile(file_obj)
     chans = read_channels(f_, head_.meta_ptr)
     return head_, chans
 

@@ -1,6 +1,7 @@
 import copy
 import math
 import os
+import shutil
 import tempfile
 
 from PyQt6.QtWidgets import (
@@ -841,6 +842,7 @@ class MainWindow(QMainWindow):
         self._overlays = {}
         self._overlay_order = []
         self._overlay_type_counters = {}
+        self._startup_setup_warning = None
         self._default_setup = self._load_default_overlay_setup()
         self._setup_asset_dir = tempfile.mkdtemp(prefix="telemetry_overlay_assets_")
         self._global_overlay_bg_color = QColor(235, 235, 235)
@@ -854,6 +856,8 @@ class MainWindow(QMainWindow):
         self._export_cancelled = False
         self._exporting = False
         self._setup_ui()
+        if self._startup_setup_warning:
+            QMessageBox.warning(self, "Overlay Setup", self._startup_setup_warning)
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
         else:
@@ -863,7 +867,7 @@ class MainWindow(QMainWindow):
         try:
             return load_default_setup()
         except OverlaySetupError as exc:
-            QMessageBox.warning(self, "Overlay Setup", str(exc))
+            self._startup_setup_warning = str(exc)
             return {
                 "schema_version": 1,
                 "overlay_defaults": {},
@@ -871,6 +875,12 @@ class MainWindow(QMainWindow):
                 "overlays": [],
                 "assets": {},
             }
+
+    def closeEvent(self, event):
+        if self._setup_asset_dir:
+            shutil.rmtree(self._setup_asset_dir, ignore_errors=True)
+            self._setup_asset_dir = None
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------
     # Helpers for building consistent section cards

@@ -81,17 +81,17 @@ _RPM_SCALE_SPAN = _ARC_SPAN
 
 # ---------------------------------------------------------------------------
 # Shift-light ring
-#   Centred at 90° (top), symmetric around vertical axis.
-#   Arc from 160° → 20°  (140° total, clockwise).
+#   Centred at the top, symmetric around the vertical axis.
+#   Arc covers 140° total, clockwise.
 #   10 segments, 5 per side, meeting in the middle.
 # ---------------------------------------------------------------------------
-_SEG_RING_START = 160  # leftmost segment centre angle (Qt CCW)
 _SEG_RING_SPAN = -140  # clockwise sweep to rightmost
 _NUM_SEGMENTS = 10
 
 # Each slot occupies 140 / 10 = 14° ; segment body is 10°, gap 4°
 _SEG_SLOT_DEG = abs(_SEG_RING_SPAN) / _NUM_SEGMENTS  # 14°
 _SEG_BODY_DEG = _SEG_SLOT_DEG - 4.0  # 10°
+_SEG_RING_START = abs(_SEG_RING_SPAN) / 2.0 - _SEG_SLOT_DEG / 2.0  # leftmost centre
 
 # Segment roles (0 = leftmost, 9 = rightmost)
 #   0,1,2   left  outer  → yellow / unlit
@@ -468,8 +468,7 @@ class GaugeOverlay(QWidget):
 
         for i in range(_NUM_SEGMENTS):
             # Centre angle of this segment (clockwise from _SEG_RING_START)
-            seg_centre_deg = _SEG_RING_START - i * _SEG_SLOT_DEG - _SEG_BODY_DEG / 2.0
-            seg_centre_deg = 68 - i * _SEG_SLOT_DEG - _SEG_BODY_DEG / 2.0
+            seg_centre_deg = _SEG_RING_START - i * _SEG_SLOT_DEG
 
             # Determine color based on segment role and current RPM
             if i in _SEG_RED_IDX:

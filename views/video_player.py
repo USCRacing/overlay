@@ -1,3 +1,5 @@
+import math
+
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -205,9 +207,20 @@ class VideoPlayer(QWidget):
         duration_str = self._format_time(self.duration)
         self._time_label.setText(f"{current_str} / {duration_str}")
 
-    def _format_time(self, seconds):
-        mins = int(seconds // 60)
-        secs = int(seconds % 60)
+    @staticmethod
+    def _format_time(seconds):
+        try:
+            value = float(seconds)
+        except (TypeError, ValueError):
+            value = 0.0
+        if not math.isfinite(value):
+            value = 0.0
+
+        total_seconds = int(max(0.0, value) + 0.5)
+        hours, remainder = divmod(total_seconds, 3600)
+        mins, secs = divmod(remainder, 60)
+        if hours:
+            return f"{hours}:{mins:02d}:{secs:02d}"
         return f"{mins:02d}:{secs:02d}"
 
     def _update_overlay_positions(self):
