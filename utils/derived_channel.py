@@ -22,6 +22,39 @@ SAFE_FUNCTIONS = {
     "exp": math.exp,
 }
 
+def _array_min(*values):
+    if not values:
+        raise ValueError("min() expects at least one argument.")
+    result = values[0]
+    for value in values[1:]:
+        result = np.minimum(result, value)
+    return result
+
+
+def _array_max(*values):
+    if not values:
+        raise ValueError("max() expects at least one argument.")
+    result = values[0]
+    for value in values[1:]:
+        result = np.maximum(result, value)
+    return result
+
+
+VECTOR_SAFE_FUNCTIONS = {
+    "abs": np.abs,
+    "min": _array_min,
+    "max": _array_max,
+    "sqrt": np.sqrt,
+    "sin": np.sin,
+    "cos": np.cos,
+    "tan": np.tan,
+    "radians": np.radians,
+    "degrees": np.degrees,
+    "log": np.log,
+    "exp": np.exp,
+}
+
+
 SAFE_CONSTANTS = {
     "pi": math.pi,
     "e": math.e,
@@ -103,29 +136,53 @@ def evaluate_formula_samples(telemetry_data, formula, base_channel_name):
     code = compile(tree, "<derived-channel>", "eval")
     time_array = base_channel.get_time_array()
 
-    def evaluate_at(time):
-        def ch(name):
-            channel = channels.get(name)
-            if channel is None:
-                raise FormulaError(f"Channel not found: {name}")
-            return channel.get_value_at_time(time)
+    interpolated_channels = {
+        name: _interpolate_channel(channel, time_array) for name, channel in channels.items()
+    }
 
-        result = eval(
-            code,
-            {"__builtins__": {}},
-            {"ch": ch, **SAFE_FUNCTIONS, **SAFE_CONSTANTS},
-        )
-        result = float(result)
-        return result if math.isfinite(result) else np.nan
+    def ch(name):
+        values = interpolated_channels.get(name)
+        if values is None:
+            raise FormulaError(f"Channel not found: {name}")
+        return values
 
-    values = np.empty(len(time_array), dtype=float)
-    for index, time in enumerate(time_array):
-        try:
-            values[index] = evaluate_at(float(time))
-        except Exception:
-            values[index] = np.nan
+    try:
+        with np.errstate(all="ignore"):
+            result = eval(
+                code,
+                {"__builtins__": {}},
+                {"ch": ch, **VECTOR_SAFE_FUNCTIONS, **SAFE_CONSTANTS},
+            )
+    except Exception:
+        values = np.full(len(time_array), np.nan, dtype=float)
+    else:
+        values = _normalize_result(result, len(time_array))
 
     return values, base_channel.frequency, references
+
+
+def _interpolate_channel(channel, time_array):
+    if len(time_array) == 0:
+        return np.array([], dtype=float)
+
+    channel_time = channel.get_time_array()
+    if len(channel_time) == 0 or len(channel.data) == 0:
+        return np.full(len(time_array), np.nan, dtype=float)
+
+    return np.interp(time_array, channel_time, channel.data)
+
+
+def _normalize_result(result, sample_count):
+    values = np.asarray(result, dtype=float)
+    if values.shape == ():
+        values = np.full(sample_count, float(values), dtype=float)
+    else:
+        try:
+            values = np.broadcast_to(values, (sample_count,)).astype(float, copy=True)
+        except ValueError:
+            return np.full(sample_count, np.nan, dtype=float)
+    values[~np.isfinite(values)] = np.nan
+    return values
 
 
 def summarize_values(values):
