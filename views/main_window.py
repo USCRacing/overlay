@@ -1893,6 +1893,21 @@ class MainWindow(QMainWindow):
         if self._selection_end <= 0 or self._selection_end <= self._selection_start:
             self._set_selection(0.0, duration, source="video")
 
+    def _reset_selection_state(self, reseed_from_video=False):
+        self._selection_start = 0.0
+        self._selection_end = 0.0
+        self._video_player.set_selection(0.0, 0.0)
+
+        if reseed_from_video:
+            duration = self._video_player.duration
+            if duration > 0:
+                self._set_selection(0.0, duration, source="reload")
+
+    def _reset_sync_and_selection(self, reseed_from_video=False):
+        self._sync_offset = 0.0
+        self._reset_selection_state(reseed_from_video=reseed_from_video)
+        self._update_sync_label()
+
     def _on_video_selection_changed(self, start, end):
         self._set_selection(start, end, source="video")
 
@@ -2056,11 +2071,16 @@ class MainWindow(QMainWindow):
         self._map_channels()
         return invalid_names, warnings
 
-    def _disable_invalid_overlay_references(self, invalid_math):
+    def _disable_invalid_overlay_references(self, invalid_math, restore_previously_invalid=False):
         warnings = []
         for overlay in self._overlays.values():
             missing = self._missing_overlay_channels(overlay, invalid_math)
+            was_invalid = bool(getattr(overlay, "validation_error", ""))
             if not missing:
+                overlay.validation_error = ""
+                if restore_previously_invalid and was_invalid:
+                    overlay.enabled = True
+                    overlay.widget.setVisible(True)
                 continue
             overlay.enabled = False
             overlay.widget.setVisible(False)
@@ -2432,6 +2452,7 @@ class MainWindow(QMainWindow):
             )
         if file_path:
             self._video_path = file_path
+            self._reset_selection_state()
             self._video_player.load_video(file_path)
             self._update_status()
 
@@ -2445,15 +2466,25 @@ class MainWindow(QMainWindow):
         self._telemetry_data.load_from_ld(self._ld_path)
 
         self._multi_plot.clear_all()
+        self._reset_sync_and_selection(reseed_from_video=True)
         self._map_channels()
         self._setup_gps_track()
+        warnings = self._disable_invalid_overlay_references(
+            set(),
+            restore_previously_invalid=True,
+        )
         self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
         self._update_info_panel()
         self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
         self._math_channel_button.setEnabled(True)
         self._math_channel_button.setToolTip("Create a derived channel from telemetry math.")
+        self._refresh_overlay_list()
+        self._video_player.refresh_overlay_visibility()
         self._update_plot_selection()
         self._update_status()
+        self._update_overlays_at_time(self._video_player.current_time + self._sync_offset)
+        if warnings:
+            self.statusBar().showMessage(" ".join(warnings), 6000)
 
     def open_derived_channel_dialog(self):
         if self._telemetry_data is None:
@@ -2714,11 +2745,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Export", "Load a video file before exporting.")
             return
 
-        start_time = self._selection_start
-        end_time = self._selection_end
-        if end_time <= start_time:
-            end_time = self._video_player.duration
-            start_time = 0.0
+        start_time, end_time = self._normalized_export_range(
+            self._selection_start,
+            self._selection_end,
+            self._video_player.duration,
+        )
+        if (start_time, end_time) != (self._selection_start, self._selection_end):
             self._set_selection(start_time, end_time, source="video")
 
         dialog = ExportDialog(self)
@@ -2834,6 +2866,20 @@ class MainWindow(QMainWindow):
         dialog.export_requested.connect(start_export)
         dialog.cancel_requested.connect(cancel_export)
         dialog.exec()
+
+    @staticmethod
+    def _normalized_export_range(start_time, end_time, video_duration):
+        duration = max(0.0, float(video_duration or 0.0))
+        start_time = max(0.0, float(start_time or 0.0))
+        end_time = max(start_time, float(end_time or 0.0))
+
+        if duration > 0:
+            start_time = min(start_time, duration)
+            end_time = min(end_time, duration)
+            if end_time <= start_time:
+                return 0.0, duration
+
+        return start_time, end_time
 
     def _delete_export_temp_file(self, path):
         try:
