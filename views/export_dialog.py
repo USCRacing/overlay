@@ -25,6 +25,9 @@ class ExportDialog(QDialog):
         self.setWindowTitle("Export Video")
         self.setModal(True)
         self.setMinimumWidth(480)
+        self._busy = False
+        self._terminal = False
+        self._progress_style = ""
         self._setup_ui()
 
     def _section_label(self, text: str) -> QLabel:
@@ -101,11 +104,11 @@ class ExportDialog(QDialog):
         self.path_edit = QLineEdit()
         self.path_edit.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self.path_edit.setPlaceholderText("Choose output path…")
-        browse_button = QPushButton("Browse")
-        browse_button.setFixedSize(72, T.CONTROL_HEIGHT_SM)
-        browse_button.clicked.connect(self._browse)
+        self.browse_button = QPushButton("Browse")
+        self.browse_button.setFixedSize(72, T.CONTROL_HEIGHT_SM)
+        self.browse_button.clicked.connect(self._browse)
         path_row.addWidget(self.path_edit, stretch=1)
-        path_row.addWidget(browse_button)
+        path_row.addWidget(self.browse_button)
         body_layout.addLayout(path_row)
 
         body_layout.addWidget(self._divider())
@@ -138,7 +141,7 @@ class ExportDialog(QDialog):
 
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self.cancel_button.clicked.connect(self.cancel_requested.emit)
+        self.cancel_button.clicked.connect(self._on_cancel_clicked)
         footer_layout.addWidget(self.cancel_button)
 
         footer_layout.addStretch()
@@ -170,6 +173,12 @@ class ExportDialog(QDialog):
 
         outer.addWidget(footer)
 
+    def _on_cancel_clicked(self):
+        if self._busy:
+            self.cancel_requested.emit()
+            return
+        self.reject()
+
     def _browse(self):
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Video", "", "MP4 Files (*.mp4);;All Files (*)"
@@ -190,16 +199,104 @@ class ExportDialog(QDialog):
         self.progress_bar.setValue(int(percent))
 
     def set_busy(self, busy):
+        self._busy = bool(busy)
+        self._terminal = False
+        self._set_progress_error(False)
         self.export_button.setEnabled(not busy)
         self.quality_combo.setEnabled(not busy)
         self.path_edit.setEnabled(not busy)
+        self.browse_button.setEnabled(not busy)
         self.cancel_button.setEnabled(True)
+        self.cancel_button.show()
+        self.done_button.hide()
+        self.export_button.show()
 
     def set_done_mode(self, done):
+        self._busy = False
+        self._terminal = bool(done)
+        self._set_progress_error(False)
         self.done_button.setVisible(done)
         if done:
+            self.done_button.setText("Done")
             self.export_button.hide()
             self.cancel_button.hide()
         else:
             self.export_button.show()
             self.cancel_button.show()
+
+    def set_success_mode(self, message="Export successful."):
+        self._busy = False
+        self._terminal = True
+        self._set_progress_error(False)
+        self.set_progress(100)
+        self.set_status(message)
+        self.status_label.setStyleSheet(f"color: {T.SUCCESS}; font-size: 11px;")
+        self.progress_bar.setStyleSheet(
+            f"QProgressBar {{ background: {T.BG_HOVER}; border: none; }}"
+            f"QProgressBar::chunk {{ background: {T.SUCCESS}; }}"
+        )
+        self.export_button.hide()
+        self.cancel_button.hide()
+        self.done_button.setText("Done")
+        self.done_button.show()
+        self.updateGeometry()
+        self.repaint()
+
+    def set_cancelling_mode(self):
+        self._busy = True
+        self._terminal = False
+        self.set_status("Cancelling export...")
+        self.export_button.setEnabled(False)
+        self.quality_combo.setEnabled(False)
+        self.path_edit.setEnabled(False)
+        self.browse_button.setEnabled(False)
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.show()
+        self.done_button.hide()
+
+    def set_cancelled_mode(self, message="Export cancelled."):
+        self._busy = False
+        self._terminal = True
+        self._set_progress_error(False)
+        self.set_status(message)
+        self.export_button.hide()
+        self.cancel_button.hide()
+        self.done_button.setText("Close")
+        self.done_button.show()
+
+    def set_error_mode(self, message):
+        self._busy = False
+        self._terminal = True
+        self.set_status(message)
+        self.set_progress(0)
+        self._set_progress_error(True)
+        self.export_button.hide()
+        self.cancel_button.hide()
+        self.done_button.setText("Close")
+        self.done_button.show()
+
+    def _set_progress_error(self, error):
+        if not self._progress_style:
+            self._progress_style = self.progress_bar.styleSheet()
+        if error:
+            self.progress_bar.setStyleSheet(
+                f"QProgressBar {{ background: {T.BG_HOVER}; border: none; }}"
+                f"QProgressBar::chunk {{ background: {T.ERROR}; }}"
+            )
+            self.status_label.setStyleSheet(f"color: {T.ERROR}; font-size: 11px;")
+        else:
+            self.progress_bar.setStyleSheet(self._progress_style)
+            self.status_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
+
+    def reject(self):
+        if self._busy:
+            self.cancel_requested.emit()
+            return
+        super().reject()
+
+    def closeEvent(self, event):
+        if self._busy:
+            self.cancel_requested.emit()
+            event.ignore()
+            return
+        super().closeEvent(event)
