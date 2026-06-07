@@ -109,20 +109,22 @@ class RangeSlider(QWidget):
         return int(round(max(self._minimum, min(self._maximum, value))))
 
     def _hit_test(self, pos_x: float) -> str | None:
-        start_x = self._value_to_pos(self._start_value)
-        end_x = self._value_to_pos(self._end_value)
-        play_x = self._value_to_pos(self._playhead_value)
-
         h_thresh = self._HANDLE_R + 5
         p_thresh = self._HANDLE_R + 3
+        targets = (
+            ("start", self._value_to_pos(self._start_value), h_thresh, 0),
+            ("end", self._value_to_pos(self._end_value), h_thresh, 1),
+            ("playhead", self._value_to_pos(self._playhead_value), p_thresh, 2),
+        )
 
-        if abs(pos_x - start_x) <= h_thresh:
-            return "start"
-        if abs(pos_x - end_x) <= h_thresh:
-            return "end"
-        if abs(pos_x - play_x) <= p_thresh:
-            return "playhead"
-        return None
+        candidates = []
+        for mode, target_x, threshold, priority in targets:
+            distance = abs(pos_x - target_x)
+            if distance <= threshold:
+                candidates.append((distance, priority, mode))
+        if not candidates:
+            return None
+        return min(candidates)[2]
 
     # ------------------------------------------------------------------ Mouse
     def mousePressEvent(self, a0):
