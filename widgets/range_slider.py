@@ -26,6 +26,7 @@ class RangeSlider(QWidget):
         self._end_value = 100
         self._playhead_value = 0
         self._drag_mode = None
+        self._drag_origin_value = None
         self._hover_mode = None
 
         self.setMinimumHeight(28)
@@ -116,9 +117,19 @@ class RangeSlider(QWidget):
         h_thresh = self._HANDLE_R + 5
         p_thresh = self._HANDLE_R + 3
 
-        if abs(pos_x - start_x) <= h_thresh:
+        start_hit = abs(pos_x - start_x) <= h_thresh
+        end_hit = abs(pos_x - end_x) <= h_thresh
+        if start_hit and end_hit:
+            if self._start_value == self._end_value:
+                if pos_x < start_x:
+                    return "start"
+                if pos_x > end_x:
+                    return "end"
+                return "range"
+            return "start" if abs(pos_x - start_x) <= abs(pos_x - end_x) else "end"
+        if start_hit:
             return "start"
-        if abs(pos_x - end_x) <= h_thresh:
+        if end_hit:
             return "end"
         if abs(pos_x - play_x) <= p_thresh:
             return "playhead"
@@ -134,6 +145,9 @@ class RangeSlider(QWidget):
             self._drag_mode = "start"
         elif hit == "end":
             self._drag_mode = "end"
+        elif hit == "range":
+            self._drag_mode = "range"
+            self._drag_origin_value = self._pos_to_value(pos_x)
         elif hit == "playhead":
             self._drag_mode = "playhead"
             self.playhead_pressed.emit()
@@ -157,20 +171,26 @@ class RangeSlider(QWidget):
         if not self._drag_mode:
             cursor = (
                 Qt.CursorShape.SizeHorCursor
-                if self._hover_mode in ("start", "end", "playhead")
+                if self._hover_mode in ("start", "end", "range", "playhead")
                 else Qt.CursorShape.ArrowCursor
             )
             self.setCursor(cursor)
             return
 
         value = self._pos_to_value(pos_x)
+        if self._drag_mode == "range":
+            if self._drag_origin_value is None:
+                self._drag_origin_value = value
+            if value < self._drag_origin_value:
+                self._drag_mode = "start"
+            elif value > self._drag_origin_value:
+                self._drag_mode = "end"
+            else:
+                return
+
         if self._drag_mode == "start":
-            if value > self._end_value:
-                value = self._end_value
             self.setStartValue(value)
         elif self._drag_mode == "end":
-            if value < self._start_value:
-                value = self._start_value
             self.setEndValue(value)
         elif self._drag_mode == "playhead":
             self.setPlayheadValue(value)
@@ -185,7 +205,10 @@ class RangeSlider(QWidget):
             self.playhead_released.emit()
         elif self._drag_mode in ("start", "end"):
             self.range_change_finished.emit(self._start_value, self._end_value)
+        elif self._drag_mode == "range":
+            self.range_change_finished.emit(self._start_value, self._end_value)
         self._drag_mode = None
+        self._drag_origin_value = None
         self.update()
 
     def leaveEvent(self, a0):
