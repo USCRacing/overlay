@@ -8,6 +8,8 @@ Redesigned with a flat, minimal style:
 - Consistent with the RPM gauge visual language
 """
 
+import math
+
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from PyQt6.QtCore import Qt, QRectF
@@ -35,10 +37,20 @@ class BarOverlay(QWidget):
 
     # ---------------------------------------------------------------- Setters
     def set_value(self, value):
-        self._value = value if value is not None else 0.0
+        self._value = self._safe_float(value)
         self.update()
 
     def set_range(self, min_value, max_value):
+        min_value = self._safe_float(min_value)
+        max_value = self._safe_float(max_value)
+        if not math.isfinite(min_value):
+            min_value = 0.0
+        if not math.isfinite(max_value):
+            max_value = min_value + 1.0
+        if max_value < min_value:
+            min_value, max_value = max_value, min_value
+        elif max_value == min_value:
+            max_value = min_value + 1.0
         self._min_value = min_value
         self._max_value = max_value
         self.update()
@@ -83,6 +95,12 @@ class BarOverlay(QWidget):
 
     # ---------------------------------------------------------------- Internal
     def _normalized_value(self) -> float:
+        if not (
+            math.isfinite(self._value)
+            and math.isfinite(self._min_value)
+            and math.isfinite(self._max_value)
+        ):
+            return 0.0
         if self._max_value == self._min_value:
             return 0.0
         return max(
@@ -90,10 +108,19 @@ class BarOverlay(QWidget):
         )
 
     def _format_value(self) -> str:
+        if not math.isfinite(self._value):
+            return "--"
         try:
             return self._value_format.format(value=self._value)
-        except (ValueError, KeyError):
-            return str(self._value)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return "--"
+
+    @staticmethod
+    def _safe_float(value):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return math.nan
 
     # ---------------------------------------------------------------- Paint
     def paintEvent(self, a0):
