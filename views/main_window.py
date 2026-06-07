@@ -1,6 +1,7 @@
 import ast
 import copy
 import math
+import os
 import tempfile
 
 from PyQt6.QtWidgets import (
@@ -51,7 +52,13 @@ from widgets.channel_selector import NoWheelDoubleSpinBox, filter_channel_names
 from models.overlay_instance import OverlayInstance
 from .derived_channel_dialog import DerivedChannelDialog
 from .export_dialog import ExportDialog
-from controllers.export_renderer import render_export, ExportError
+from controllers.export_renderer import (
+    build_overlay_snapshot,
+    compose_overlay_frame,
+    render_export,
+    ExportCancelled,
+    ExportError,
+)
 
 
 CHANNEL_COLORS = {
@@ -920,6 +927,7 @@ class MainWindow(QMainWindow):
         self._selection_updating = False
         self._resume_after_drag = False
         self._export_cancelled = False
+        self._exporting = False
         self._setup_ui()
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
@@ -2716,14 +2724,16 @@ class MainWindow(QMainWindow):
         dialog = ExportDialog(self)
         dialog.set_info(start_time, end_time)
 
-        import os
-
         default_dir = os.path.dirname(self._video_path)
         base_name = os.path.splitext(os.path.basename(self._video_path))[0]
         default_path = os.path.join(default_dir, f"{base_name}_export.mp4")
         dialog.path_edit.setText(default_path)
 
         def start_export():
+            if self._exporting:
+                dialog.set_status("An export is already running.")
+                return
+
             output_path = dialog.path_edit.text().strip()
             if not output_path:
                 dialog.set_status("Choose an output path.")
@@ -2745,11 +2755,26 @@ class MainWindow(QMainWindow):
                     return
 
             quality = dialog.quality_combo.currentData()
+            self._video_player.relayout_overlays()
+            overlay_items = build_overlay_snapshot(self._overlays, self._video_player)
+
+            def compose_frame(frame_bytes, frame_time, target_width, target_height):
+                return compose_overlay_frame(
+                    frame_bytes,
+                    frame_time,
+                    target_width,
+                    target_height,
+                    overlay_items,
+                    self._telemetry_data,
+                    self._sync_offset,
+                    self._update_overlays_at_time,
+                )
+
             dialog.set_busy(True)
             dialog.set_status("Starting export...")
             dialog.set_progress(0)
-            dialog.set_done_mode(False)
             self._video_player.pause()
+            self._exporting = True
             self._export_cancelled = False
 
             def progress_callback(done, total):
@@ -2771,36 +2796,51 @@ class MainWindow(QMainWindow):
                     start_time,
                     end_time,
                     quality,
-                    self._overlays,
-                    self._video_player,
-                    self._telemetry_data,
-                    self._sync_offset,
-                    self._update_overlays_at_time,
+                    compose_frame_callback=compose_frame,
                     progress_callback=progress_callback,
                     status_callback=status_callback,
                     should_cancel=lambda: self._export_cancelled,
                 )
                 dialog.set_progress(100)
-                dialog.set_status("Export complete")
-                dialog.set_done_mode(True)
+                dialog.set_success_mode(f"Export successful. Saved to:\n{output_path}")
+                from PyQt6.QtWidgets import QApplication
+
+                QApplication.processEvents()
+                QMessageBox.information(
+                    dialog,
+                    "Export Successful",
+                    f"Export successful.\n\nSaved to:\n{output_path}",
+                )
+            except ExportCancelled as exc:
+                self._delete_export_temp_file(output_path)
+                dialog.set_cancelled_mode(str(exc) or "Export cancelled.")
             except ExportError as exc:
-                dialog.set_status(str(exc))
+                self._delete_export_temp_file(output_path)
+                dialog.set_error_mode(str(exc) or "Export failed.")
             except Exception as exc:
-                dialog.set_status(f"Unexpected export error: {exc}")
+                self._delete_export_temp_file(output_path)
+                dialog.set_error_mode(f"Unexpected export error: {exc}")
             finally:
-                dialog.set_busy(False)
+                self._exporting = False
+                self._export_cancelled = False
 
         def cancel_export():
-            if dialog.export_button.isEnabled() is False:
+            if self._exporting:
                 self._export_cancelled = True
-                dialog.set_status("Cancelling export...")
+                dialog.set_cancelling_mode()
                 return
-            if dialog.isEnabled():
-                dialog.close()
+            dialog.close()
 
         dialog.export_requested.connect(start_export)
         dialog.cancel_requested.connect(cancel_export)
         dialog.exec()
+
+    def _delete_export_temp_file(self, path):
+        try:
+            if path and os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
 
     def _set_selection(self, start_time, end_time, source="video"):
         if self._selection_updating:

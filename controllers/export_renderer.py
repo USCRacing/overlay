@@ -7,6 +7,10 @@ class ExportError(RuntimeError):
     pass
 
 
+class ExportCancelled(ExportError):
+    pass
+
+
 def _parse_fraction(value):
     if not value:
         return 0.0
@@ -78,7 +82,7 @@ def _probe_video(video_path):
     }
 
 
-def _build_overlay_items(overlays, video_player):
+def build_overlay_snapshot(overlays, video_player):
     items = []
     bounds = video_player.get_video_scene_rect()
     preview_width = max(1.0, bounds.width())
@@ -90,13 +94,16 @@ def _build_overlay_items(overlays, video_player):
         if proxy is None:
             continue
         widget = overlay.widget
-        widget.adjustSize()
         size = widget.size() if widget.size().isValid() else widget.sizeHint()
-        width = size.width()
-        height = size.height()
-        available_w = max(1.0, bounds.width() - width)
-        available_h = max(1.0, bounds.height() - height)
+        widget_width = max(1.0, size.width())
+        widget_height = max(1.0, size.height())
+        scale = max(0.01, proxy.scale())
+        preview_widget_width = widget_width * scale
+        preview_widget_height = widget_height * scale
+        available_w = max(1.0, preview_width - preview_widget_width)
+        available_h = max(1.0, preview_height - preview_widget_height)
         pos = proxy.pos()
+
         x = (pos.x() - bounds.left()) / available_w
         y = (pos.y() - bounds.top()) / available_h
         items.append(
@@ -104,12 +111,76 @@ def _build_overlay_items(overlays, video_player):
                 "overlay": overlay,
                 "widget": widget,
                 "pos_norm": (max(0.0, min(1.0, x)), max(0.0, min(1.0, y))),
-                "scale": proxy.scale(),
+                "scale": scale,
                 "opacity": proxy.opacity(),
                 "preview_size": (preview_width, preview_height),
+                "widget_size": (widget_width, widget_height),
             }
         )
     return items
+
+
+def compose_overlay_frame(
+    frame_bytes,
+    frame_time,
+    target_width,
+    target_height,
+    overlay_items,
+    telemetry_data,
+    sync_offset,
+    update_overlays,
+):
+    telemetry_time = frame_time + sync_offset
+    if telemetry_data is not None:
+        update_overlays(telemetry_time, for_export=True)
+
+    image = QImage(
+        frame_bytes,
+        target_width,
+        target_height,
+        target_width * 4,
+        QImage.Format.Format_RGBA8888,
+    ).copy()
+
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for item in overlay_items:
+        widget = item["widget"]
+        opacity = item["opacity"]
+        mapped_x, mapped_y, _mapped_width, _mapped_height, render_scale_x, render_scale_y = (
+            mapped_overlay_rect(item, target_width, target_height)
+        )
+
+        painter.save()
+        painter.setOpacity(opacity)
+        painter.translate(mapped_x, mapped_y)
+        painter.scale(render_scale_x, render_scale_y)
+        widget.render(painter)
+        painter.restore()
+    painter.end()
+
+    return image.bits().asstring(image.sizeInBytes())
+
+
+def mapped_overlay_rect(item, target_width, target_height):
+    norm_x, norm_y = item["pos_norm"]
+    scale = item["scale"]
+    preview_width, preview_height = item["preview_size"]
+    widget_width, widget_height = item["widget_size"]
+    render_scale_x = max(0.01, scale * target_width / max(1.0, preview_width))
+    render_scale_y = max(0.01, scale * target_height / max(1.0, preview_height))
+    mapped_width = widget_width * render_scale_x
+    mapped_height = widget_height * render_scale_y
+    mapped_x = norm_x * max(0.0, target_width - mapped_width)
+    mapped_y = norm_y * max(0.0, target_height - mapped_height)
+    return (
+        mapped_x,
+        mapped_y,
+        mapped_width,
+        mapped_height,
+        render_scale_x,
+        render_scale_y,
+    )
 
 
 def render_export(
@@ -118,11 +189,7 @@ def render_export(
     start_time,
     end_time,
     quality,
-    overlays,
-    video_player,
-    telemetry_data,
-    sync_offset,
-    update_overlays,
+    compose_frame_callback=None,
     progress_callback=None,
     status_callback=None,
     should_cancel=None,
@@ -157,8 +224,6 @@ def render_export(
 
     if status_callback:
         status_callback("Preparing export...")
-
-    overlay_items = _build_overlay_items(overlays, video_player)
 
     duration_sel = end_time - start_time
     total_frames = int(round(duration_sel * fps))
@@ -251,79 +316,58 @@ def render_export(
     frame_size = int(target_width * target_height * 4)
     cancelled = False
 
-    for frame_idx in range(total_frames):
-        if decoder.stdout is None or encoder.stdin is None:
-            break
-        if should_cancel and should_cancel():
-            cancelled = True
-            break
-        frame_bytes = decoder.stdout.read(frame_size)
-        if not frame_bytes or len(frame_bytes) < frame_size:
-            break
+    try:
+        if status_callback:
+            status_callback("Rendering export...")
 
-        frame_time = start_time + (frame_idx / fps)
-        telemetry_time = frame_time + sync_offset
-        if telemetry_data is not None:
-            update_overlays(telemetry_time, for_export=True)
+        for frame_idx in range(total_frames):
+            if decoder.stdout is None or encoder.stdin is None:
+                break
+            if should_cancel and should_cancel():
+                cancelled = True
+                break
+            frame_bytes = decoder.stdout.read(frame_size)
+            if not frame_bytes or len(frame_bytes) < frame_size:
+                break
 
-        image = QImage(
-            frame_bytes,
-            target_width,
-            target_height,
-            target_width * 4,
-            QImage.Format.Format_RGBA8888,
-        ).copy()
+            frame_time = start_time + (frame_idx / fps)
+            if compose_frame_callback:
+                frame_bytes = compose_frame_callback(
+                    frame_bytes,
+                    frame_time,
+                    target_width,
+                    target_height,
+                )
+            if should_cancel and should_cancel():
+                cancelled = True
+                break
 
-        painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for item in overlay_items:
-            widget = item["widget"]
-            pos_x_norm, pos_y_norm = item["pos_norm"]
-            scale = item["scale"]
-            opacity = item["opacity"]
-            preview_w, preview_h = item["preview_size"]
+            try:
+                encoder.stdin.write(frame_bytes)
+            except BrokenPipeError:
+                break
 
-            widget.adjustSize()
-            size = widget.size() if widget.size().isValid() else widget.sizeHint()
-            width = size.width()
-            height = size.height()
-
-            scale_x = target_width / max(1.0, preview_w)
-            scale_y = target_height / max(1.0, preview_h)
-            render_scale_x = max(0.01, scale * scale_x)
-            render_scale_y = max(0.01, scale * scale_y)
-
-            scaled_width = width * render_scale_x
-            scaled_height = height * render_scale_y
-
-            x = pos_x_norm * max(0.0, target_width - scaled_width)
-            y = pos_y_norm * max(0.0, target_height - scaled_height)
-
-            painter.save()
-            painter.setOpacity(opacity)
-            painter.translate(x, y)
-            painter.scale(render_scale_x, render_scale_y)
-            widget.render(painter)
-            painter.restore()
-        painter.end()
-
-        try:
-            encoder.stdin.write(image.bits().asstring(image.sizeInBytes()))
-        except BrokenPipeError:
-            break
-
-        if progress_callback:
-            progress_callback(frame_idx + 1, total_frames)
-
-    if encoder.stdin:
-        encoder.stdin.close()
+            if progress_callback:
+                progress_callback(frame_idx + 1, total_frames)
+    except Exception:
+        decoder.kill()
+        encoder.kill()
+        decoder.wait()
+        encoder.wait()
+        raise
+    finally:
+        if encoder.stdin:
+            try:
+                encoder.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
 
     if cancelled:
         decoder.kill()
         encoder.kill()
         decoder.wait()
         encoder.wait()
-        raise ExportError("Export cancelled")
+        raise ExportCancelled("Export cancelled")
 
     decoder.wait()
     encoder.wait()
