@@ -46,6 +46,8 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QWidget
 
+import utils.theme as T
+
 
 # ---------------------------------------------------------------------------
 # Geometry constants — all fractions of the gauge radius
@@ -106,18 +108,18 @@ _RPM_ORANGE = 8000  # orange pair lights up
 _RPM_FLASH = 10000  # centre pair turns red + starts flashing
 
 # Colors
-_C_SEG_OFF = QColor("#2C2C2C")
-_C_SEG_YELLOW = QColor("#F2D86B")
-_C_SEG_ORANGE = QColor("#FF9A3C")
-_C_SEG_RED = QColor("#E83030")
-_C_RPM_TICK = QColor("#EACB5C")
-_C_RPM_LABEL = QColor("#F5D76E")
-_C_NEEDLE_BASE = QColor("#FF8C3A")
-_C_HUB_OUTER = QColor("#3A3A3A")
-_C_HUB_INNER = QColor("#1A1A1A")
-_C_SPEED_NUM = QColor("#E6E6E6")
-_C_UNIT = QColor("#BFBFBF")
-_C_RPM_UNIT_LBL = QColor("#888888")
+_C_SEG_OFF = QColor(T.INSTRUMENT_SEGMENT_OFF)
+_C_SEG_YELLOW = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+_C_SEG_ORANGE = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+_C_SEG_RED = QColor(T.INSTRUMENT_SHIFT_RED)
+_C_RPM_TICK = QColor(T.INSTRUMENT_WARM_TICK)
+_C_RPM_LABEL = QColor(T.INSTRUMENT_WARM_LABEL)
+_C_NEEDLE_BASE = QColor(T.INSTRUMENT_NEEDLE_ORANGE)
+_C_HUB_OUTER = QColor(T.INSTRUMENT_HUB_OUTER)
+_C_HUB_INNER = QColor(T.INSTRUMENT_DIAL_MID)
+_C_SPEED_NUM = QColor(T.INSTRUMENT_PRIMARY_VALUE)
+_C_UNIT = QColor(T.INSTRUMENT_SECONDARY_LABEL)
+_C_RPM_UNIT_LBL = QColor(T.INSTRUMENT_MUTED_LABEL)
 
 # Font stack (no unavailable families that slow Qt down)
 _FONT_FAMILIES = ["Inter", "Helvetica Neue", "Arial"]
@@ -316,10 +318,10 @@ class GaugeOverlay(QWidget):
 
         # Outer bezel
         grad = QRadialGradient(cx, cy, outer_r)
-        grad.setColorAt(0.00, QColor("#1E1E1E"))
-        grad.setColorAt(0.82, QColor("#161616"))
-        grad.setColorAt(0.92, QColor("#0D0D0D"))
-        grad.setColorAt(1.00, QColor("#080808"))
+        grad.setColorAt(0.00, QColor(T.INSTRUMENT_GLASS_TOP))
+        grad.setColorAt(0.82, QColor(T.INSTRUMENT_GLASS_MID))
+        grad.setColorAt(0.92, QColor(T.INSTRUMENT_GLASS_DARK))
+        grad.setColorAt(1.00, QColor(T.INSTRUMENT_GLASS_EDGE))
         painter.setBrush(QBrush(grad))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(cx - outer_r, cy - outer_r, outer_r * 2, outer_r * 2))
@@ -327,9 +329,9 @@ class GaugeOverlay(QWidget):
         # Inner dial surface
         dial_r = r * 0.84 if self._shift_lights_enabled else outer_r * 0.98
         dial_grad = QRadialGradient(cx, cy - r * 0.1, dial_r * 0.6)
-        dial_grad.setColorAt(0.0, QColor("#232323"))
-        dial_grad.setColorAt(0.5, QColor("#1A1A1A"))
-        dial_grad.setColorAt(1.0, QColor("#101010"))
+        dial_grad.setColorAt(0.0, QColor(T.INSTRUMENT_DIAL_TOP))
+        dial_grad.setColorAt(0.5, QColor(T.INSTRUMENT_DIAL_MID))
+        dial_grad.setColorAt(1.0, QColor(T.INSTRUMENT_DIAL_DARK))
         painter.setBrush(QBrush(dial_grad))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(cx - dial_r, cy - dial_r, dial_r * 2, dial_r * 2))
@@ -465,10 +467,10 @@ class GaugeOverlay(QWidget):
         path.closeSubpath()
 
         grad = QLinearGradient(0, -base_hw, 0, base_hw)
-        grad.setColorAt(0.00, QColor("#FF9F50"))
+        grad.setColorAt(0.00, QColor(T.INSTRUMENT_NEEDLE_LIGHT))
         grad.setColorAt(0.35, _C_NEEDLE_BASE)
         grad.setColorAt(0.65, _C_NEEDLE_BASE)
-        grad.setColorAt(1.00, QColor("#CC5010"))
+        grad.setColorAt(1.00, QColor(T.INSTRUMENT_NEEDLE_DARK))
 
         painter.save()
         painter.translate(cx, cy)
@@ -508,7 +510,7 @@ class GaugeOverlay(QWidget):
         hub_grad.setColorAt(0.0, _C_HUB_OUTER)
         hub_grad.setColorAt(1.0, _C_HUB_INNER)
         painter.setBrush(QBrush(hub_grad))
-        painter.setPen(QPen(QColor("#555555"), max(0.5, r * 0.006)))
+        painter.setPen(QPen(QColor(T.INSTRUMENT_HUB_BORDER), max(0.5, r * 0.006)))
         painter.drawEllipse(QRectF(cx - hub_r, cy - hub_r, hub_r * 2, hub_r * 2))
 
         dot_r = hub_r * 0.30
@@ -529,9 +531,9 @@ class GaugeOverlay(QWidget):
 
         # Background circle
         inner_grad = QRadialGradient(cx, cy, center_r)
-        inner_grad.setColorAt(0.0, QColor("#1E1E1E"))
-        inner_grad.setColorAt(0.7, QColor("#161616"))
-        inner_grad.setColorAt(1.0, QColor("#0E0E0E"))
+        inner_grad.setColorAt(0.0, QColor(T.INSTRUMENT_GLASS_TOP))
+        inner_grad.setColorAt(0.7, QColor(T.INSTRUMENT_GLASS_MID))
+        inner_grad.setColorAt(1.0, QColor(T.INSTRUMENT_CENTER_DARK))
         painter.setBrush(QBrush(inner_grad))
         painter.setPen(QPen(QColor(255, 255, 255, 18), max(0.5, r * 0.005)))
         painter.drawEllipse(QRectF(cx - center_r, cy - center_r, center_r * 2, center_r * 2))

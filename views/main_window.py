@@ -998,7 +998,7 @@ class MainWindow(QMainWindow):
         button.setProperty("toolbar", True)
         if accent:
             button.setProperty("accent", True)
-        icon = self._icon(icon_name, "#ffffff" if accent else None) if icon_name else None
+        icon = self._icon(icon_name, T.TEXT_ON_ACCENT if accent else None) if icon_name else None
         if icon:
             button.setIcon(icon)
         return button
@@ -1350,7 +1350,7 @@ class MainWindow(QMainWindow):
             f"QPushButton {{ background-color: {T.ACCENT_MUTED}; border: 1px solid {T.ACCENT};"
             f" color: {T.ACCENT}; border-radius: {T.RADIUS_SM}px; padding: 4px 12px;"
             f" font-weight: 600; }}"
-            f"QPushButton:hover {{ background-color: {T.ACCENT}; color: #fff; }}"
+            f"QPushButton:hover {{ background-color: {T.ACCENT}; color: {T.TEXT_ON_ACCENT}; }}"
         )
         self._edit_save_button.clicked.connect(self._save_overlay_edit)
         edit_header_layout.addWidget(self._edit_save_button)
@@ -1665,14 +1665,14 @@ class MainWindow(QMainWindow):
             overlay.input_hud_brake_channel = default_channel_y_key
             overlay.input_hud_steering_channel = "Steering"
             overlay.background_override = True
-            overlay.background_color = QColor("#090a0c")
+            overlay.background_color = QColor(T.INSTRUMENT_INPUT_BG)
             overlay.background_opacity = 0.78
             widget.set_history_seconds(overlay.input_hud_history_seconds)
             widget.set_steering_degrees_range(overlay.input_hud_steering_degrees_range)
 
         if overlay_type == "text":
             overlay.background_override = True
-            overlay.background_color = QColor("#000000")
+            overlay.background_color = QColor(T.INSTRUMENT_TEXT_BG)
             overlay.background_opacity = 1.0
             widget.set_title(overlay.text_title)
             widget.set_channel_name(overlay.channel or "")
@@ -1705,7 +1705,7 @@ class MainWindow(QMainWindow):
 
         if overlay_type == "gps":
             overlay.background_override = True
-            overlay.background_color = QColor("#141414")
+            overlay.background_color = QColor(T.INSTRUMENT_DIAL_BASE)
             overlay.background_opacity = 0.9
             widget.set_time_window_bounds(overlay.gps_window_before, overlay.gps_window_after)
             widget.set_arrow_size(overlay.gps_arrow_size)

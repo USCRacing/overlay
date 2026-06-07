@@ -18,7 +18,7 @@ class InputHud(QWidget):
         self._history_seconds = 4.0
         self._steering_degrees_range = 450.0
         self._last_time = None
-        self._background_color = QColor("#090a0c")
+        self._background_color = QColor(T.INSTRUMENT_INPUT_BG)
         self._background_opacity = 0.78
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -172,9 +172,9 @@ class InputHud(QWidget):
 
         if len(self._history) >= 2:
             now = self._history[-1][0]
-            self._draw_trace(painter, rect, now, 1, QColor("#3ecf8e"))
-            self._draw_trace(painter, rect, now, 2, QColor("#e74c4c"))
-            self._draw_trace(painter, rect, now, 3, QColor("#f6f7fb"), center=True)
+            self._draw_trace(painter, rect, now, 1, QColor(T.SUCCESS))
+            self._draw_trace(painter, rect, now, 2, QColor(T.ERROR))
+            self._draw_trace(painter, rect, now, 3, QColor(T.INSTRUMENT_BRIGHT_VALUE), center=True)
 
         painter.restore()
 
@@ -247,14 +247,14 @@ class InputHud(QWidget):
             painter,
             QRectF(throttle_x, bar_y, bar_w, bar_h),
             self._throttle,
-            QColor("#3ecf8e"),
+            QColor(T.SUCCESS),
             "T",
         )
         self._draw_vertical_bar(
             painter,
             QRectF(brake_x, bar_y, bar_w, bar_h),
             self._brake,
-            QColor("#e74c4c"),
+            QColor(T.ERROR),
             "B",
         )
         self._draw_steering_indicator(
@@ -293,7 +293,7 @@ class InputHud(QWidget):
 
         knob_x = center - self._steering * (rect.width() * 0.44)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#f6f7fb"))
+        painter.setBrush(QColor(T.INSTRUMENT_BRIGHT_VALUE))
         painter.drawEllipse(QPointF(knob_x, rect.center().y()), 4.2, 4.2)
 
     def _draw_wheel_anchor(self, painter, rect):

@@ -18,13 +18,13 @@ from parsers.gps_parser import gps_to_xy
 
 
 _C_TRACK_MUTED = QColor(255, 255, 255, 72)
-_C_TRACK_GLOW = QColor("#F2D86B")
-_C_TRACK_HOT = QColor("#FF9A3C")
-_C_CAR = QColor("#E83030")
-_C_LABEL = QColor("#BFBFBF")
-_C_DIAL_EDGE = QColor("#080808")
-_C_DIAL_BASE = QColor("#141414")
-_C_DIAL_TOP = QColor("#242424")
+_C_TRACK_GLOW = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+_C_TRACK_HOT = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+_C_CAR = QColor(T.INSTRUMENT_SHIFT_RED)
+_C_LABEL = QColor(T.INSTRUMENT_SECONDARY_LABEL)
+_C_DIAL_EDGE = QColor(T.INSTRUMENT_GLASS_EDGE)
+_C_DIAL_BASE = QColor(T.INSTRUMENT_DIAL_BASE)
+_C_DIAL_TOP = QColor(T.INSTRUMENT_DIAL_HIGHLIGHT)
 _FONT_FAMILIES = ["Inter", "Helvetica Neue", "Arial"]
 
 
@@ -354,7 +354,9 @@ class GPSTrack(QWidget):
         )
 
         painter.setPen(QPen(QColor(0, 0, 0, 55), 1))
-        painter.setBrush(QColor(245, 246, 247, 235))
+        badge_bg = QColor(T.INSTRUMENT_SPEED_BADGE_BG)
+        badge_bg.setAlpha(235)
+        painter.setBrush(badge_bg)
         painter.drawRoundedRect(badge, T.RADIUS_MD, T.RADIUS_MD)
 
         painter.setPen(QPen(QColor(255, 255, 255, 130), 1))
@@ -366,7 +368,7 @@ class GPSTrack(QWidget):
         speed_font.setPointSize(max(8, int(height * 0.45)))
         speed_font.setWeight(QFont.Weight.Bold)
         painter.setFont(speed_font)
-        painter.setPen(QPen(QColor("#202124")))
+        painter.setPen(QPen(QColor(T.INSTRUMENT_SPEED_BADGE_TEXT)))
 
         speed_rect = badge.adjusted(3, 1, -3, -height * 0.33)
         painter.drawText(speed_rect, Qt.AlignmentFlag.AlignCenter, speed_text)
@@ -377,7 +379,7 @@ class GPSTrack(QWidget):
             label_font.setPointSize(max(4, int(height * 0.22)))
             label_font.setWeight(QFont.Weight.Medium)
             painter.setFont(label_font)
-            painter.setPen(QPen(QColor("#5f6368")))
+            painter.setPen(QPen(QColor(T.INSTRUMENT_SPEED_BADGE_LABEL)))
             label_rect = badge.adjusted(4, height * 0.56, -4, -1)
             painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, label)
 
