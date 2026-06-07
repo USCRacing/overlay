@@ -10,6 +10,44 @@ import utils.theme as T
 DEFAULT_VIEW_SECONDS = 60.0
 
 
+def visible_time_indices(time_array, start_time, end_time):
+    if time_array is None or len(time_array) == 0:
+        return 0, 0
+    if not (np.isfinite(start_time) and np.isfinite(end_time)):
+        return 0, 0
+    if end_time < start_time:
+        return 0, 0
+
+    start_idx = int(np.searchsorted(time_array, start_time, side="left"))
+    end_idx = int(np.searchsorted(time_array, end_time, side="right"))
+    start_idx = max(0, min(start_idx, len(time_array)))
+    end_idx = max(start_idx, min(end_idx, len(time_array)))
+    return start_idx, end_idx
+
+
+def visible_finite_min_max(data, time_array, start_time, end_time):
+    if data is None or time_array is None or len(data) == 0 or len(time_array) == 0:
+        return None
+
+    sample_count = min(len(data), len(time_array))
+    start_idx, end_idx = visible_time_indices(time_array[:sample_count], start_time, end_time)
+    if end_idx <= start_idx:
+        return None
+
+    visible_data = data[start_idx:end_idx]
+    finite_data = visible_data[np.isfinite(visible_data)]
+    if len(finite_data) == 0:
+        return None
+
+    y_min = float(np.min(finite_data))
+    y_max = float(np.max(finite_data))
+    if not (np.isfinite(y_min) and np.isfinite(y_max)):
+        return None
+    if max(abs(y_min), abs(y_max)) > 1e30:
+        return None
+    return y_min, y_max
+
+
 def format_plot_value(value):
     if not np.isfinite(value):
         return ""
@@ -327,23 +365,16 @@ class ChannelPlot(QWidget):
         if np.isfinite(start_time) and np.isfinite(end_time):
             self.plot_widget.setXRange(start_time, end_time, padding=0)
 
-        if self._channel_data is not None and len(self._channel_data) > 0:
-            mask = (self._time_array >= start_time) & (self._time_array <= end_time)
-            if np.any(mask):
-                visible_data = self._channel_data[mask]
-                finite_mask = np.isfinite(visible_data)
-                if np.any(finite_mask):
-                    finite_data = visible_data[finite_mask]
-                    y_min = float(np.min(finite_data))
-                    y_max = float(np.max(finite_data))
-                    if np.isfinite(y_min) and np.isfinite(y_max):
-                        if max(abs(y_min), abs(y_max)) > 1e30:
-                            return
-                        margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
-                        self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
-                        self._range_label.setText(
-                            f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
-                        )
+        y_bounds = visible_finite_min_max(
+            self._channel_data, self._time_array, start_time, end_time
+        )
+        if y_bounds is not None:
+            y_min, y_max = y_bounds
+            margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
+            self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
+            self._range_label.setText(
+                f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
+            )
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)

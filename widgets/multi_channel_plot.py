@@ -2,7 +2,7 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QElapsedTimer
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 
-from .channel_plot import ChannelPlot
+from .channel_plot import ChannelPlot, visible_finite_min_max
 import utils.theme as T
 
 
@@ -191,22 +191,13 @@ class MultiChannelPlot(QWidget):
             if hasattr(plot, "_time_array"):
                 time_array = plot._time_array
 
-            if data is not None and len(data) > 0:
-                if time_array is not None:
-                    mask = (time_array >= self._view_start) & (time_array <= self._view_end)
-                    if np.any(mask):
-                        visible_data = data[mask]
-                        finite_mask = np.isfinite(visible_data)
-                        if np.any(finite_mask):
-                            finite_data = visible_data[finite_mask]
-                            y_min = float(np.min(finite_data))
-                            y_max = float(np.max(finite_data))
-                            if not (np.isfinite(y_min) and np.isfinite(y_max)):
-                                continue
-                            if max(abs(y_min), abs(y_max)) > 1e30:
-                                continue
-                            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-                            plot.set_y_range(y_min - margin, y_max + margin)
+            y_bounds = visible_finite_min_max(data, time_array, self._view_start, self._view_end)
+            if y_bounds is None:
+                continue
+
+            y_min, y_max = y_bounds
+            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
+            plot.set_y_range(y_min - margin, y_max + margin)
 
     def _on_time_clicked(self, time):
         self.time_clicked.emit(time)
