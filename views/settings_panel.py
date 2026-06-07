@@ -1162,7 +1162,7 @@ class SettingsPanel(QWidget):
         if not self._overlay:
             return
         attr = f"gauge_shift_{role}_color"
-        current = getattr(self._overlay, attr, QColor("#ffffff"))
+        current = getattr(self._overlay, attr, QColor(T.TEXT_ON_ACCENT))
         button = getattr(self, f"_gauge_shift_{role}_button")
         self._pick_color(
             button,
@@ -1262,7 +1262,7 @@ class SettingsPanel(QWidget):
                 self._bg_override_checkbox.setChecked(
                     getattr(overlay, "background_override", False)
                 )
-                bg_color = getattr(overlay, "background_color", QColor("#ffffff"))
+                bg_color = getattr(overlay, "background_color", QColor(T.TEXT_ON_ACCENT))
                 self._update_color_button(self._bg_color_button, bg_color)
                 self._bg_opacity_slider[1].setValue(
                     int(getattr(overlay, "background_opacity", 0.35) * 100)
@@ -1342,7 +1342,7 @@ class SettingsPanel(QWidget):
                     )
                     self._update_color_button(
                         self._text_color_button,
-                        getattr(overlay, "text_color", QColor("#ffffff")),
+                        getattr(overlay, "text_color", QColor(T.TEXT_ON_ACCENT)),
                     )
                     self._text_show_graph_checkbox.setChecked(
                         getattr(overlay, "text_show_graph", True)
@@ -1356,7 +1356,7 @@ class SettingsPanel(QWidget):
                     )
                     self._update_color_button(
                         self._text_graph_color_button,
-                        getattr(overlay, "text_graph_line_color", QColor("#ff6b35")),
+                        getattr(overlay, "text_graph_line_color", QColor(T.ACCENT)),
                     )
 
                 if overlay_type == "bar":
@@ -1376,7 +1376,7 @@ class SettingsPanel(QWidget):
                     )
                     self._update_color_button(
                         self._bar_color_button,
-                        getattr(overlay, "bar_color", QColor("#2ecc71")),
+                        getattr(overlay, "bar_color", QColor(T.INSTRUMENT_BAR_DEFAULT)),
                     )
 
                 if overlay_type == "logo":
@@ -1445,7 +1445,7 @@ class SettingsPanel(QWidget):
                         getattr(
                             overlay,
                             "gauge_shift_yellow_color",
-                            QColor("#F2D86B"),
+                            QColor(T.INSTRUMENT_SHIFT_YELLOW),
                         ),
                     )
                     self._update_color_button(
@@ -1453,7 +1453,7 @@ class SettingsPanel(QWidget):
                         getattr(
                             overlay,
                             "gauge_shift_orange_color",
-                            QColor("#FF9A3C"),
+                            QColor(T.INSTRUMENT_SHIFT_ORANGE),
                         ),
                     )
                     self._update_color_button(
@@ -1461,7 +1461,7 @@ class SettingsPanel(QWidget):
                         getattr(
                             overlay,
                             "gauge_shift_red_color",
-                            QColor("#E83030"),
+                            QColor(T.INSTRUMENT_SHIFT_RED),
                         ),
                     )
             else:
@@ -1528,5 +1528,5 @@ class SettingsPanel(QWidget):
         self._gg_minor_tick_spin.setValue(max(0.1, minor))
 
     def _update_color_button(self, button, color):
-        text_color = "#000000" if color.lightness() > 180 else "#ffffff"
+        text_color = T.INSTRUMENT_TEXT_BG if color.lightness() > 180 else T.TEXT_ON_ACCENT
         button.setStyleSheet(f"background-color: {color.name()}; color: {text_color};")

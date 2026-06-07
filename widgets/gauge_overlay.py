@@ -48,6 +48,8 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QWidget
 
+import utils.theme as T
+
 
 # ---------------------------------------------------------------------------
 # Geometry constants — all fractions of the gauge radius
@@ -108,18 +110,18 @@ _RPM_ORANGE = 8000  # orange pair lights up
 _RPM_FLASH = 10000  # centre pair turns red + starts flashing
 
 # Colors
-_C_SEG_OFF = QColor("#2C2C2C")
-_C_SEG_YELLOW = QColor("#F2D86B")
-_C_SEG_ORANGE = QColor("#FF9A3C")
-_C_SEG_RED = QColor("#E83030")
-_C_RPM_TICK = QColor("#EACB5C")
-_C_RPM_LABEL = QColor("#F5D76E")
-_C_NEEDLE_BASE = QColor("#FF8C3A")
-_C_HUB_OUTER = QColor("#3A3A3A")
-_C_HUB_INNER = QColor("#1A1A1A")
-_C_SPEED_NUM = QColor("#E6E6E6")
-_C_UNIT = QColor("#BFBFBF")
-_C_RPM_UNIT_LBL = QColor("#888888")
+_C_SEG_OFF = QColor(T.INSTRUMENT_SEGMENT_OFF)
+_C_SEG_YELLOW = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+_C_SEG_ORANGE = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+_C_SEG_RED = QColor(T.INSTRUMENT_SHIFT_RED)
+_C_RPM_TICK = QColor(T.INSTRUMENT_WARM_TICK)
+_C_RPM_LABEL = QColor(T.INSTRUMENT_WARM_LABEL)
+_C_NEEDLE_BASE = QColor(T.INSTRUMENT_NEEDLE_ORANGE)
+_C_HUB_OUTER = QColor(T.INSTRUMENT_HUB_OUTER)
+_C_HUB_INNER = QColor(T.INSTRUMENT_DIAL_MID)
+_C_SPEED_NUM = QColor(T.INSTRUMENT_PRIMARY_VALUE)
+_C_UNIT = QColor(T.INSTRUMENT_SECONDARY_LABEL)
+_C_RPM_UNIT_LBL = QColor(T.INSTRUMENT_MUTED_LABEL)
 
 # Font stack (no unavailable families that slow Qt down)
 _FONT_FAMILIES = ["Inter", "Helvetica Neue", "Arial"]
@@ -342,15 +344,15 @@ class GaugeOverlay(QWidget):
             dial_r = r * 0.84 if self._shift_lights_enabled else outer_r * 0.98
 
             outer_grad = QRadialGradient(cx, cy, outer_r)
-            outer_grad.setColorAt(0.00, QColor("#1E1E1E"))
-            outer_grad.setColorAt(0.82, QColor("#161616"))
-            outer_grad.setColorAt(0.92, QColor("#0D0D0D"))
-            outer_grad.setColorAt(1.00, QColor("#080808"))
+            outer_grad.setColorAt(0.00, QColor(T.INSTRUMENT_GLASS_TOP))
+            outer_grad.setColorAt(0.82, QColor(T.INSTRUMENT_GLASS_MID))
+            outer_grad.setColorAt(0.92, QColor(T.INSTRUMENT_GLASS_DARK))
+            outer_grad.setColorAt(1.00, QColor(T.INSTRUMENT_GLASS_EDGE))
 
             dial_grad = QRadialGradient(cx, cy - r * 0.1, dial_r * 0.6)
-            dial_grad.setColorAt(0.0, QColor("#232323"))
-            dial_grad.setColorAt(0.5, QColor("#1A1A1A"))
-            dial_grad.setColorAt(1.0, QColor("#101010"))
+            dial_grad.setColorAt(0.0, QColor(T.INSTRUMENT_DIAL_TOP))
+            dial_grad.setColorAt(0.5, QColor(T.INSTRUMENT_DIAL_MID))
+            dial_grad.setColorAt(1.0, QColor(T.INSTRUMENT_DIAL_DARK))
 
             self._paint_resource_cache[key] = (outer_r, dial_r, outer_grad, dial_grad)
         return self._paint_resource_cache[key]
@@ -380,10 +382,10 @@ class GaugeOverlay(QWidget):
             path.closeSubpath()
 
             body_grad = QLinearGradient(0, -base_hw, 0, base_hw)
-            body_grad.setColorAt(0.00, QColor("#FF9F50"))
+            body_grad.setColorAt(0.00, QColor(T.INSTRUMENT_NEEDLE_LIGHT))
             body_grad.setColorAt(0.35, _C_NEEDLE_BASE)
             body_grad.setColorAt(0.65, _C_NEEDLE_BASE)
-            body_grad.setColorAt(1.00, QColor("#CC5010"))
+            body_grad.setColorAt(1.00, QColor(T.INSTRUMENT_NEEDLE_DARK))
 
             highlight_grad = QLinearGradient(0, 0, needle_len * 0.8, 0)
             highlight_grad.setColorAt(0.0, QColor(255, 255, 255, 90))
@@ -412,9 +414,9 @@ class GaugeOverlay(QWidget):
         key = ("center", round(cx, 2), round(cy, 2), round(center_r, 2))
         if key not in self._paint_resource_cache:
             grad = QRadialGradient(cx, cy, center_r)
-            grad.setColorAt(0.0, QColor("#1E1E1E"))
-            grad.setColorAt(0.7, QColor("#161616"))
-            grad.setColorAt(1.0, QColor("#0E0E0E"))
+            grad.setColorAt(0.0, QColor(T.INSTRUMENT_GLASS_TOP))
+            grad.setColorAt(0.7, QColor(T.INSTRUMENT_GLASS_MID))
+            grad.setColorAt(1.0, QColor(T.INSTRUMENT_CENTER_DARK))
             self._paint_resource_cache[key] = grad
         return self._paint_resource_cache[key]
 
@@ -593,7 +595,7 @@ class GaugeOverlay(QWidget):
         hub_r = r * _HUB_FRAC
         hub_grad = self._hub_gradient(cx, cy, r, hub_r)
         painter.setBrush(QBrush(hub_grad))
-        painter.setPen(QPen(QColor("#555555"), max(0.5, r * 0.006)))
+        painter.setPen(QPen(QColor(T.INSTRUMENT_HUB_BORDER), max(0.5, r * 0.006)))
         painter.drawEllipse(QRectF(cx - hub_r, cy - hub_r, hub_r * 2, hub_r * 2))
 
         dot_r = hub_r * 0.30

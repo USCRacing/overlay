@@ -1,5 +1,7 @@
 from PyQt6.QtGui import QColor
 
+import utils.theme as T
+
 
 class OverlayInstance:
     def __init__(self, key, overlay_type, title, widget):
@@ -19,14 +21,14 @@ class OverlayInstance:
 
         self.text_format = "{value}"
         self.text_title = ""
-        self.text_color = QColor("#ffffff")
+        self.text_color = QColor(T.TEXT_ON_ACCENT)
         self.text_size = 16
         self.text_title_size = 16
         self.text_title_size_overridden = False
         self.text_show_graph = True
         self.text_graph_min = 0.0
         self.text_graph_max = 100.0
-        self.text_graph_line_color = QColor("#ff6b35")
+        self.text_graph_line_color = QColor(T.ACCENT)
         self.text_graph_show_minor = False
         self.text_graph_minor_interval = 10.0
         self.text_history_seconds = 4.0
@@ -35,7 +37,7 @@ class OverlayInstance:
         self.bar_orientation = "vertical"
         self.bar_min = 0.0
         self.bar_max = 100.0
-        self.bar_color = QColor("#2ecc71")
+        self.bar_color = QColor(T.INSTRUMENT_BAR_DEFAULT)
         self.bar_label = ""
         self.bar_show_value = True
         self.bar_value_format = "{value:.0f}%"
@@ -79,9 +81,9 @@ class OverlayInstance:
         self.gauge_shift_lights_enabled = True
         self.gauge_shift_start_rpm = 7000
         self.gauge_shift_end_rpm = 10000
-        self.gauge_shift_yellow_color = QColor("#F2D86B")
-        self.gauge_shift_orange_color = QColor("#FF9A3C")
-        self.gauge_shift_red_color = QColor("#E83030")
+        self.gauge_shift_yellow_color = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+        self.gauge_shift_orange_color = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+        self.gauge_shift_red_color = QColor(T.INSTRUMENT_SHIFT_RED)
 
         self.background_override = False
         self.background_color = QColor(235, 235, 235)

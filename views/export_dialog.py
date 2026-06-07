@@ -151,8 +151,8 @@ class ExportDialog(QDialog):
         self.done_button.setFixedWidth(90)
         self.done_button.setStyleSheet(
             f"QPushButton {{ background-color: {T.SUCCESS}; border: 1px solid {T.SUCCESS};"
-            f" color: #fff; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
-            f"QPushButton:hover {{ background-color: #4edfac; }}"
+            f" color: {T.TEXT_ON_ACCENT}; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
+            f"QPushButton:hover {{ background-color: {T.SUCCESS_HOVER}; }}"
         )
         self.done_button.clicked.connect(self.accept)
         self.done_button.hide()
@@ -163,7 +163,7 @@ class ExportDialog(QDialog):
         self.export_button.setFixedWidth(90)
         self.export_button.setStyleSheet(
             f"QPushButton {{ background-color: {T.ACCENT}; border: 1px solid {T.ACCENT};"
-            f" color: #fff; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
+            f" color: {T.TEXT_ON_ACCENT}; font-weight: 600; border-radius: {T.RADIUS_SM}px; }}"
             f"QPushButton:hover {{ background-color: {T.ACCENT_HOVER}; }}"
             f"QPushButton:disabled {{ background-color: {T.BG_HOVER};"
             f" border-color: {T.BORDER_SUBTLE}; color: {T.TEXT_DISABLED}; }}"

@@ -27,7 +27,7 @@ class TextOverlay(QWidget):
         self._history_seconds = 4.0
         self._history = []
         self._last_time = None
-        self._background_color = QColor("#000000")
+        self._background_color = QColor(T.INSTRUMENT_TEXT_BG)
         self._background_opacity = 1.0
         self._graph_size = (300, 100)
         self._compact_size = (220, 52)
