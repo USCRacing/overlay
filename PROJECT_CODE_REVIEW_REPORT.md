@@ -561,7 +561,7 @@ Also: **add `pytest` to dev dependencies** (or change the docs to `python -m uni
   - Suggested fix: Add a `set_history_window(center_time, telemetry)` (or `for_export`) path that rebuilds each buffer from telemetry for `[t-window, t]` (GPS pattern); disable Input HUD steering smoothing for export; skip Text `setFixedSize` during export.
   - Acceptance: Exporting the same segment twice (from different preview states) produces byte-identical overlay frames; the first export frame already shows the full trail/graph.
 
-- [ ] **Run export on a worker thread with a real cancel + error state**
+- [x] **Run export on a worker thread with a real cancel + error state**
   - Files: `views/main_window.py:2605-2704`, `views/export_dialog.py`, `controllers/export_renderer.py`
   - Why: UI freezes; dialog can be dismissed mid-render (use-after-close); no error terminal-state; cancel inferred from button-enabled.
   - Suggested fix: `QThread` worker emitting progress/status/done/error; explicit `_exporting` flag; `set_error_mode`; guard `reject`/`closeEvent` while busy; delete partial output on failure/cancel.
