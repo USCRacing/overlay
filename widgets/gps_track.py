@@ -14,6 +14,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 from parsers.gps_parser import gps_to_xy
 
 
@@ -214,26 +215,21 @@ class GPSTrack(QWidget):
         self._draw_label(painter, QRectF(draw_rect))
 
     def _draw_background(self, painter, rect):
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-
-        outer_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        outer_grad.setColorAt(0.00, _C_DIAL_TOP)
-        outer_grad.setColorAt(0.48, _C_DIAL_BASE)
-        outer_grad.setColorAt(1.00, _C_DIAL_EDGE)
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(outer_grad)
-        painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
-        if self._background_opacity > 0.01:
-            painter.setBrush(bg)
-            painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
         border_alpha = max(18, int(52 * max(self._background_opacity, 0.35)))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), T.RADIUS_LG, T.RADIUS_LG)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_LG,
+            base_gradient=[
+                (0.00, _C_DIAL_TOP),
+                (0.48, _C_DIAL_BASE),
+                (1.00, _C_DIAL_EDGE),
+            ],
+            border_alpha=border_alpha,
+            border_inset=0.5,
+        )
 
         inner = rect.adjusted(8, 8, -8, -8)
         vignette = QRadialGradient(inner.center(), inner.width() * 0.9)

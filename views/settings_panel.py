@@ -130,6 +130,91 @@ class SettingsPanel(QWidget):
         label.clear()
         label.hide()
 
+    def _make_color_button(self, text, clicked_slot):
+        button = QPushButton(text)
+        button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._set_button_icon(button, "fa5s.palette")
+        button.clicked.connect(clicked_slot)
+        return button
+
+    def _make_spin_box(
+        self,
+        spin_cls,
+        min_value,
+        max_value,
+        *,
+        decimals=None,
+        single_step=None,
+        suffix="",
+        prefix="",
+        value_changed=None,
+    ):
+        spin = spin_cls()
+        spin.setRange(min_value, max_value)
+        if decimals is not None and hasattr(spin, "setDecimals"):
+            spin.setDecimals(decimals)
+        if single_step is not None:
+            spin.setSingleStep(single_step)
+        if suffix:
+            spin.setSuffix(suffix)
+        if prefix:
+            spin.setPrefix(prefix)
+        spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        if value_changed is not None:
+            spin.valueChanged.connect(value_changed)
+        return spin
+
+    def _make_range_row(
+        self,
+        min_label,
+        max_label,
+        *,
+        min_icon=None,
+        max_icon=None,
+        spin_cls=NoWheelDoubleSpinBox,
+        min_range=(0, 100),
+        max_range=None,
+        decimals=None,
+        single_step=None,
+        min_single_step=None,
+        max_single_step=None,
+        suffix="",
+        value_changed=None,
+    ):
+        max_range = max_range or min_range
+        min_step = single_step if min_single_step is None else min_single_step
+        max_step = single_step if max_single_step is None else max_single_step
+        row = QHBoxLayout()
+        min_spin = self._make_spin_box(
+            spin_cls,
+            min_range[0],
+            min_range[1],
+            decimals=decimals,
+            single_step=min_step,
+            suffix=suffix,
+            value_changed=value_changed,
+        )
+        max_spin = self._make_spin_box(
+            spin_cls,
+            max_range[0],
+            max_range[1],
+            decimals=decimals,
+            single_step=max_step,
+            suffix=suffix,
+            value_changed=value_changed,
+        )
+        min_label_widget = (
+            self._icon_label(min_label, min_icon) if min_icon else self._row_label(min_label)
+        )
+        max_label_widget = (
+            self._icon_label(max_label, max_icon) if max_icon else self._row_label(max_label)
+        )
+        row.addWidget(min_label_widget)
+        row.addWidget(min_spin)
+        row.addWidget(max_label_widget)
+        row.addWidget(max_spin)
+        return row, min_spin, max_spin
+
     def _setup_ui(self):
         # Outer: scroll area so panel doesn't get squashed
         scroll = QScrollArea(self)
@@ -189,10 +274,9 @@ class SettingsPanel(QWidget):
         self._bg_override_checkbox.stateChanged.connect(self._on_bg_override_changed)
         layout.addWidget(self._bg_override_checkbox)
 
-        self._bg_color_button = QPushButton("Pick Background Color")
-        self._bg_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._bg_color_button, "fa5s.palette")
-        self._bg_color_button.clicked.connect(self._on_bg_color_clicked)
+        self._bg_color_button = self._make_color_button(
+            "Pick Background Color", self._on_bg_color_clicked
+        )
         layout.addWidget(self._bg_color_button)
 
         self._bg_opacity_slider = self._create_slider("Opacity", 0, 100, 35)
@@ -277,29 +361,26 @@ class SettingsPanel(QWidget):
         self._text_title_size_slider = self._create_slider("Title Font Size", 8, 48, 18, "px")
         text_layout.addLayout(self._text_title_size_slider[0])
         self._text_title_size_slider[1].valueChanged.connect(self._on_text_title_size_changed)
-        self._text_color_button = QPushButton("Pick Text Color")
-        self._text_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._text_color_button, "fa5s.palette")
-        self._text_color_button.clicked.connect(self._on_text_color_clicked)
+        self._text_color_button = self._make_color_button(
+            "Pick Text Color", self._on_text_color_clicked
+        )
         text_layout.addWidget(self._text_color_button)
         self._text_show_graph_checkbox = QCheckBox("Show graph")
         self._text_show_graph_checkbox.stateChanged.connect(self._on_text_show_graph_changed)
         text_layout.addWidget(self._text_show_graph_checkbox)
-        text_range_row = QHBoxLayout()
-        self._text_graph_min_spin = NoWheelDoubleSpinBox()
-        self._text_graph_min_spin.setRange(-1000000, 1000000)
-        self._text_graph_min_spin.setDecimals(3)
-        self._text_graph_min_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._text_graph_min_spin.valueChanged.connect(self._on_text_graph_range_changed)
-        self._text_graph_max_spin = NoWheelDoubleSpinBox()
-        self._text_graph_max_spin.setRange(-1000000, 1000000)
-        self._text_graph_max_spin.setDecimals(3)
-        self._text_graph_max_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._text_graph_max_spin.valueChanged.connect(self._on_text_graph_range_changed)
-        text_range_row.addWidget(self._icon_label("Graph Min", "fa5s.chevron-down"))
-        text_range_row.addWidget(self._text_graph_min_spin)
-        text_range_row.addWidget(self._icon_label("Max", "fa5s.chevron-up"))
-        text_range_row.addWidget(self._text_graph_max_spin)
+        (
+            text_range_row,
+            self._text_graph_min_spin,
+            self._text_graph_max_spin,
+        ) = self._make_range_row(
+            "Graph Min",
+            "Max",
+            min_icon="fa5s.chevron-down",
+            max_icon="fa5s.chevron-up",
+            min_range=(-1000000, 1000000),
+            decimals=3,
+            value_changed=self._on_text_graph_range_changed,
+        )
         text_layout.addLayout(text_range_row)
         self._text_graph_minor_checkbox = QCheckBox("Show minor horizontal lines")
         self._text_graph_minor_checkbox.stateChanged.connect(self._on_text_graph_minor_changed)
@@ -319,10 +400,9 @@ class SettingsPanel(QWidget):
         minor_row.addStretch()
         minor_row.addWidget(self._text_graph_minor_interval_spin)
         text_layout.addLayout(minor_row)
-        self._text_graph_color_button = QPushButton("Pick Graph Line Color")
-        self._text_graph_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._text_graph_color_button, "fa5s.palette")
-        self._text_graph_color_button.clicked.connect(self._on_text_graph_color_clicked)
+        self._text_graph_color_button = self._make_color_button(
+            "Pick Graph Line Color", self._on_text_graph_color_clicked
+        )
         text_layout.addWidget(self._text_graph_color_button)
         layout.addWidget(self._text_section)
         self._text_section.hide()
@@ -340,35 +420,26 @@ class SettingsPanel(QWidget):
         self._bar_orientation_combo.addItems(["vertical", "horizontal"])
         self._bar_orientation_combo.currentTextChanged.connect(self._on_bar_orientation_changed)
         bar_layout.addWidget(self._bar_orientation_combo)
-        size_row = QHBoxLayout()
-        self._bar_width_spin = NoWheelSpinBox()
-        self._bar_width_spin.setRange(40, 800)
-        self._bar_width_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._bar_width_spin.valueChanged.connect(self._on_bar_size_changed)
-        self._bar_height_spin = NoWheelSpinBox()
-        self._bar_height_spin.setRange(30, 600)
-        self._bar_height_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._bar_height_spin.valueChanged.connect(self._on_bar_size_changed)
-        size_row.addWidget(self._icon_label("W", "fa5s.arrow-right"))
-        size_row.addWidget(self._bar_width_spin)
-        size_row.addWidget(self._icon_label("H", "fa5s.arrow-down"))
-        size_row.addWidget(self._bar_height_spin)
+        size_row, self._bar_width_spin, self._bar_height_spin = self._make_range_row(
+            "W",
+            "H",
+            min_icon="fa5s.arrow-right",
+            max_icon="fa5s.arrow-down",
+            spin_cls=NoWheelSpinBox,
+            min_range=(40, 800),
+            max_range=(30, 600),
+            value_changed=self._on_bar_size_changed,
+        )
         bar_layout.addLayout(size_row)
-        bar_range_row = QHBoxLayout()
-        self._bar_min_spin = NoWheelDoubleSpinBox()
-        self._bar_min_spin.setRange(-100000, 100000)
-        self._bar_min_spin.setDecimals(2)
-        self._bar_min_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._bar_min_spin.valueChanged.connect(self._on_bar_range_changed)
-        self._bar_max_spin = NoWheelDoubleSpinBox()
-        self._bar_max_spin.setRange(-100000, 100000)
-        self._bar_max_spin.setDecimals(2)
-        self._bar_max_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._bar_max_spin.valueChanged.connect(self._on_bar_range_changed)
-        bar_range_row.addWidget(self._icon_label("Min", "fa5s.chevron-down"))
-        bar_range_row.addWidget(self._bar_min_spin)
-        bar_range_row.addWidget(self._icon_label("Max", "fa5s.chevron-up"))
-        bar_range_row.addWidget(self._bar_max_spin)
+        bar_range_row, self._bar_min_spin, self._bar_max_spin = self._make_range_row(
+            "Min",
+            "Max",
+            min_icon="fa5s.chevron-down",
+            max_icon="fa5s.chevron-up",
+            min_range=(-100000, 100000),
+            decimals=2,
+            value_changed=self._on_bar_range_changed,
+        )
         bar_layout.addLayout(bar_range_row)
         self._bar_label_input = QLineEdit()
         self._bar_label_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
@@ -385,10 +456,9 @@ class SettingsPanel(QWidget):
         self._bar_show_value_checkbox = QCheckBox("Show value")
         self._bar_show_value_checkbox.stateChanged.connect(self._on_bar_show_value_changed)
         bar_layout.addWidget(self._bar_show_value_checkbox)
-        self._bar_color_button = QPushButton("Pick Bar Color")
-        self._bar_color_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._bar_color_button, "fa5s.palette")
-        self._bar_color_button.clicked.connect(self._on_bar_color_clicked)
+        self._bar_color_button = self._make_color_button(
+            "Pick Bar Color", self._on_bar_color_clicked
+        )
         bar_layout.addWidget(self._bar_color_button)
         layout.addWidget(self._bar_section)
         self._bar_section.hide()
@@ -413,19 +483,16 @@ class SettingsPanel(QWidget):
         self._logo_select_button.clicked.connect(self._on_logo_select_clicked)
         logo_layout.addWidget(self._logo_select_button)
 
-        logo_size_row = QHBoxLayout()
-        self._logo_width_spin = NoWheelSpinBox()
-        self._logo_width_spin.setRange(40, 1000)
-        self._logo_width_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._logo_width_spin.valueChanged.connect(self._on_logo_size_changed)
-        self._logo_height_spin = NoWheelSpinBox()
-        self._logo_height_spin.setRange(30, 800)
-        self._logo_height_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._logo_height_spin.valueChanged.connect(self._on_logo_size_changed)
-        logo_size_row.addWidget(self._icon_label("W", "fa5s.arrow-right"))
-        logo_size_row.addWidget(self._logo_width_spin)
-        logo_size_row.addWidget(self._icon_label("H", "fa5s.arrow-down"))
-        logo_size_row.addWidget(self._logo_height_spin)
+        logo_size_row, self._logo_width_spin, self._logo_height_spin = self._make_range_row(
+            "W",
+            "H",
+            min_icon="fa5s.arrow-right",
+            max_icon="fa5s.arrow-down",
+            spin_cls=NoWheelSpinBox,
+            min_range=(40, 1000),
+            max_range=(30, 800),
+            value_changed=self._on_logo_size_changed,
+        )
         logo_layout.addLayout(logo_size_row)
 
         layout.addWidget(self._logo_section)
@@ -443,14 +510,14 @@ class SettingsPanel(QWidget):
         steering_range_row = QHBoxLayout()
         steering_range_label = QLabel("Steering Range")
         steering_range_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
-        self._input_hud_steering_range_spin = NoWheelDoubleSpinBox()
-        self._input_hud_steering_range_spin.setRange(1.0, 1800.0)
-        self._input_hud_steering_range_spin.setDecimals(0)
-        self._input_hud_steering_range_spin.setSingleStep(10.0)
-        self._input_hud_steering_range_spin.setSuffix(" deg")
-        self._input_hud_steering_range_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._input_hud_steering_range_spin.valueChanged.connect(
-            self._on_input_hud_steering_range_changed
+        self._input_hud_steering_range_spin = self._make_spin_box(
+            NoWheelDoubleSpinBox,
+            1.0,
+            1800.0,
+            decimals=0,
+            single_step=10.0,
+            suffix=" deg",
+            value_changed=self._on_input_hud_steering_range_changed,
         )
         steering_range_row.addWidget(steering_range_label)
         steering_range_row.addStretch()
@@ -477,37 +544,31 @@ class SettingsPanel(QWidget):
         gg_tail_row = QHBoxLayout()
         gg_tail_label = QLabel("Tail Duration")
         gg_tail_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
-        self._gg_tail_spin = NoWheelDoubleSpinBox()
-        self._gg_tail_spin.setRange(0.0, 15.0)
-        self._gg_tail_spin.setDecimals(1)
-        self._gg_tail_spin.setSingleStep(0.5)
-        self._gg_tail_spin.setSuffix(" s")
-        self._gg_tail_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gg_tail_spin.valueChanged.connect(self._on_gg_tail_changed)
+        self._gg_tail_spin = self._make_spin_box(
+            NoWheelDoubleSpinBox,
+            0.0,
+            15.0,
+            decimals=1,
+            single_step=0.5,
+            suffix=" s",
+            value_changed=self._on_gg_tail_changed,
+        )
         gg_tail_row.addWidget(gg_tail_label)
         gg_tail_row.addStretch()
         gg_tail_row.addWidget(self._gg_tail_spin)
         gg_layout.addLayout(gg_tail_row)
 
-        gg_tick_row = QHBoxLayout()
-        self._gg_major_tick_spin = NoWheelDoubleSpinBox()
-        self._gg_major_tick_spin.setRange(0.1, 5.0)
-        self._gg_major_tick_spin.setDecimals(1)
-        self._gg_major_tick_spin.setSingleStep(0.1)
-        self._gg_major_tick_spin.setSuffix(" g")
-        self._gg_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gg_major_tick_spin.valueChanged.connect(self._on_gg_ticks_changed)
-        self._gg_minor_tick_spin = NoWheelDoubleSpinBox()
-        self._gg_minor_tick_spin.setRange(0.1, 5.0)
-        self._gg_minor_tick_spin.setDecimals(1)
-        self._gg_minor_tick_spin.setSingleStep(0.1)
-        self._gg_minor_tick_spin.setSuffix(" g")
-        self._gg_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gg_minor_tick_spin.valueChanged.connect(self._on_gg_ticks_changed)
-        gg_tick_row.addWidget(QLabel("Major"))
-        gg_tick_row.addWidget(self._gg_major_tick_spin)
-        gg_tick_row.addWidget(QLabel("Minor"))
-        gg_tick_row.addWidget(self._gg_minor_tick_spin)
+        gg_tick_row, self._gg_major_tick_spin, self._gg_minor_tick_spin = (
+            self._make_range_row(
+                "Major",
+                "Minor",
+                min_range=(0.1, 5.0),
+                decimals=1,
+                single_step=0.1,
+                suffix=" g",
+                value_changed=self._on_gg_ticks_changed,
+            )
+        )
         gg_layout.addLayout(gg_tick_row)
 
         self._gg_x_transform_input = QLineEdit()
@@ -551,25 +612,15 @@ class SettingsPanel(QWidget):
         gps_layout.addWidget(self._divider())
         gps_layout.addWidget(self._section_label("GPS Track"))
 
-        gps_window_row = QHBoxLayout()
-        self._gps_before_spin = NoWheelDoubleSpinBox()
-        self._gps_before_spin.setRange(0.0, 120.0)
-        self._gps_before_spin.setDecimals(1)
-        self._gps_before_spin.setSingleStep(0.5)
-        self._gps_before_spin.setSuffix(" s")
-        self._gps_before_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gps_before_spin.valueChanged.connect(self._on_gps_window_changed)
-        self._gps_after_spin = NoWheelDoubleSpinBox()
-        self._gps_after_spin.setRange(0.0, 120.0)
-        self._gps_after_spin.setDecimals(1)
-        self._gps_after_spin.setSingleStep(0.5)
-        self._gps_after_spin.setSuffix(" s")
-        self._gps_after_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gps_after_spin.valueChanged.connect(self._on_gps_window_changed)
-        gps_window_row.addWidget(self._row_label("Before"))
-        gps_window_row.addWidget(self._gps_before_spin)
-        gps_window_row.addWidget(self._row_label("After"))
-        gps_window_row.addWidget(self._gps_after_spin)
+        gps_window_row, self._gps_before_spin, self._gps_after_spin = self._make_range_row(
+            "Before",
+            "After",
+            min_range=(0.0, 120.0),
+            decimals=1,
+            single_step=0.5,
+            suffix=" s",
+            value_changed=self._on_gps_window_changed,
+        )
         gps_layout.addLayout(gps_window_row)
 
         self._gps_arrow_slider = self._create_slider("Arrow Size", 35, 140, 70)
@@ -610,90 +661,77 @@ class SettingsPanel(QWidget):
         self._gauge_rpm_label_input.textChanged.connect(self._on_gauge_text_changed)
         gauge_layout.addWidget(self._gauge_rpm_label_input)
 
-        gauge_range_row = QHBoxLayout()
-        self._gauge_min_rpm_spin = NoWheelSpinBox()
-        self._gauge_min_rpm_spin.setRange(0, 30000)
-        self._gauge_min_rpm_spin.setSingleStep(100)
-        self._gauge_min_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_min_rpm_spin.valueChanged.connect(self._on_gauge_rpm_range_changed)
-        self._gauge_max_rpm_spin = NoWheelSpinBox()
-        self._gauge_max_rpm_spin.setRange(100, 30000)
-        self._gauge_max_rpm_spin.setSingleStep(100)
-        self._gauge_max_rpm_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_max_rpm_spin.valueChanged.connect(self._on_gauge_rpm_range_changed)
-        gauge_range_row.addWidget(self._icon_label("Gauge Min", "fa5s.chevron-down"))
-        gauge_range_row.addWidget(self._gauge_min_rpm_spin)
-        gauge_range_row.addWidget(self._icon_label("Max", "fa5s.chevron-up"))
-        gauge_range_row.addWidget(self._gauge_max_rpm_spin)
+        (
+            gauge_range_row,
+            self._gauge_min_rpm_spin,
+            self._gauge_max_rpm_spin,
+        ) = self._make_range_row(
+            "Gauge Min",
+            "Max",
+            min_icon="fa5s.chevron-down",
+            max_icon="fa5s.chevron-up",
+            spin_cls=NoWheelSpinBox,
+            min_range=(0, 30000),
+            max_range=(100, 30000),
+            single_step=100,
+            value_changed=self._on_gauge_rpm_range_changed,
+        )
         gauge_layout.addLayout(gauge_range_row)
 
-        tick_row = QHBoxLayout()
-        self._gauge_minor_tick_spin = NoWheelSpinBox()
-        self._gauge_minor_tick_spin.setRange(1, 10000)
-        self._gauge_minor_tick_spin.setSingleStep(50)
-        self._gauge_minor_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_minor_tick_spin.valueChanged.connect(self._on_gauge_tick_steps_changed)
-        self._gauge_major_tick_spin = NoWheelSpinBox()
-        self._gauge_major_tick_spin.setRange(1, 30000)
-        self._gauge_major_tick_spin.setSingleStep(100)
-        self._gauge_major_tick_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_major_tick_spin.valueChanged.connect(self._on_gauge_tick_steps_changed)
-        tick_row.addWidget(self._icon_label("Minor", "fa5s.chevron-down"))
-        tick_row.addWidget(self._gauge_minor_tick_spin)
-        tick_row.addWidget(self._icon_label("Major", "fa5s.chevron-up"))
-        tick_row.addWidget(self._gauge_major_tick_spin)
+        tick_row, self._gauge_minor_tick_spin, self._gauge_major_tick_spin = (
+            self._make_range_row(
+                "Minor",
+                "Major",
+                min_icon="fa5s.chevron-down",
+                max_icon="fa5s.chevron-up",
+                spin_cls=NoWheelSpinBox,
+                min_range=(1, 10000),
+                max_range=(1, 30000),
+                min_single_step=50,
+                max_single_step=100,
+                value_changed=self._on_gauge_tick_steps_changed,
+            )
+        )
         gauge_layout.addLayout(tick_row)
 
-        self._gauge_label_divisor_spin = NoWheelSpinBox()
-        self._gauge_label_divisor_spin.setRange(1, 100000)
-        self._gauge_label_divisor_spin.setSingleStep(100)
-        self._gauge_label_divisor_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_label_divisor_spin.setPrefix("Label Divisor ")
-        self._gauge_label_divisor_spin.valueChanged.connect(self._on_gauge_label_divisor_changed)
+        self._gauge_label_divisor_spin = self._make_spin_box(
+            NoWheelSpinBox,
+            1,
+            100000,
+            single_step=100,
+            prefix="Label Divisor ",
+            value_changed=self._on_gauge_label_divisor_changed,
+        )
         gauge_layout.addWidget(self._gauge_label_divisor_spin)
 
         self._gauge_shift_checkbox = QCheckBox("Show shift lights")
         self._gauge_shift_checkbox.stateChanged.connect(self._on_gauge_shift_enabled_changed)
         gauge_layout.addWidget(self._gauge_shift_checkbox)
 
-        shift_range_row = QHBoxLayout()
-        self._gauge_shift_start_spin = NoWheelSpinBox()
-        self._gauge_shift_start_spin.setRange(0, 30000)
-        self._gauge_shift_start_spin.setSingleStep(100)
-        self._gauge_shift_start_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_shift_start_spin.valueChanged.connect(self._on_gauge_shift_range_changed)
-        self._gauge_shift_end_spin = NoWheelSpinBox()
-        self._gauge_shift_end_spin.setRange(0, 30000)
-        self._gauge_shift_end_spin.setSingleStep(100)
-        self._gauge_shift_end_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._gauge_shift_end_spin.valueChanged.connect(self._on_gauge_shift_range_changed)
-        shift_range_row.addWidget(self._row_label("Start"))
-        shift_range_row.addWidget(self._gauge_shift_start_spin)
-        shift_range_row.addWidget(self._row_label("End"))
-        shift_range_row.addWidget(self._gauge_shift_end_spin)
+        shift_range_row, self._gauge_shift_start_spin, self._gauge_shift_end_spin = (
+            self._make_range_row(
+                "Start",
+                "End",
+                spin_cls=NoWheelSpinBox,
+                min_range=(0, 30000),
+                single_step=100,
+                value_changed=self._on_gauge_shift_range_changed,
+            )
+        )
         gauge_layout.addLayout(shift_range_row)
 
-        self._gauge_shift_yellow_button = QPushButton("Pick Yellow Color")
-        self._gauge_shift_yellow_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._gauge_shift_yellow_button, "fa5s.palette")
-        self._gauge_shift_yellow_button.clicked.connect(
-            lambda: self._on_gauge_shift_color_clicked("yellow")
+        self._gauge_shift_yellow_button = self._make_color_button(
+            "Pick Yellow Color", lambda: self._on_gauge_shift_color_clicked("yellow")
         )
         gauge_layout.addWidget(self._gauge_shift_yellow_button)
 
-        self._gauge_shift_orange_button = QPushButton("Pick Orange Color")
-        self._gauge_shift_orange_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._gauge_shift_orange_button, "fa5s.palette")
-        self._gauge_shift_orange_button.clicked.connect(
-            lambda: self._on_gauge_shift_color_clicked("orange")
+        self._gauge_shift_orange_button = self._make_color_button(
+            "Pick Orange Color", lambda: self._on_gauge_shift_color_clicked("orange")
         )
         gauge_layout.addWidget(self._gauge_shift_orange_button)
 
-        self._gauge_shift_red_button = QPushButton("Pick Red Color")
-        self._gauge_shift_red_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._set_button_icon(self._gauge_shift_red_button, "fa5s.palette")
-        self._gauge_shift_red_button.clicked.connect(
-            lambda: self._on_gauge_shift_color_clicked("red")
+        self._gauge_shift_red_button = self._make_color_button(
+            "Pick Red Color", lambda: self._on_gauge_shift_color_clicked("red")
         )
         gauge_layout.addWidget(self._gauge_shift_red_button)
 
@@ -744,6 +782,24 @@ class SettingsPanel(QWidget):
         container.addWidget(slider)
 
         return container, slider, label
+
+    def _pick_color(self, button, current_color, title, apply_color):
+        color = QColorDialog.getColor(QColor(current_color), self, title)
+        if color.isValid():
+            apply_color(color)
+            self._update_color_button(button, color)
+            self.overlay_updated.emit()
+
+    @staticmethod
+    def _clamp_max_above_min(min_spin, max_spin, minimum_gap):
+        min_value = min_spin.value()
+        max_value = max_spin.value()
+        if max_value < min_value + minimum_gap:
+            max_value = min_value + minimum_gap
+            max_spin.blockSignals(True)
+            max_spin.setValue(max_value)
+            max_spin.blockSignals(False)
+        return min_value, max_value
 
     def _on_enabled_changed(self, state):
         if self._overlay and not self._updating_ui:
@@ -807,12 +863,12 @@ class SettingsPanel(QWidget):
     def _on_bg_color_clicked(self):
         if not self._overlay:
             return
-        current = self._overlay.background_color
-        color = QColorDialog.getColor(current, self, "Select Background Color")
-        if color.isValid():
-            self._overlay.set_background_color(color)
-            self._update_color_button(self._bg_color_button, color)
-            self.overlay_updated.emit()
+        self._pick_color(
+            self._bg_color_button,
+            self._overlay.background_color,
+            "Select Background Color",
+            self._overlay.set_background_color,
+        )
 
     def _on_bg_opacity_changed(self, value):
         if self._overlay and not self._updating_ui:
@@ -854,11 +910,12 @@ class SettingsPanel(QWidget):
     def _on_text_color_clicked(self):
         if not self._overlay:
             return
-        color = QColorDialog.getColor(self._overlay.text_color, self, "Select Text Color")
-        if color.isValid():
-            self._overlay.set_text_color(color)
-            self._update_color_button(self._text_color_button, color)
-            self.overlay_updated.emit()
+        self._pick_color(
+            self._text_color_button,
+            self._overlay.text_color,
+            "Select Text Color",
+            self._overlay.set_text_color,
+        )
 
     def _on_text_show_graph_changed(self, state):
         if self._overlay and not self._updating_ui:
@@ -867,26 +924,21 @@ class SettingsPanel(QWidget):
 
     def _on_text_graph_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            min_value = self._text_graph_min_spin.value()
-            max_value = self._text_graph_max_spin.value()
-            if max_value <= min_value:
-                max_value = min_value + 1.0
-                self._text_graph_max_spin.blockSignals(True)
-                self._text_graph_max_spin.setValue(max_value)
-                self._text_graph_max_spin.blockSignals(False)
+            min_value, max_value = self._clamp_max_above_min(
+                self._text_graph_min_spin, self._text_graph_max_spin, 1.0
+            )
             self._overlay.set_text_graph_range(min_value, max_value)
             self.overlay_updated.emit()
 
     def _on_text_graph_color_clicked(self):
         if not self._overlay:
             return
-        color = QColorDialog.getColor(
-            self._overlay.text_graph_line_color, self, "Select Graph Line Color"
+        self._pick_color(
+            self._text_graph_color_button,
+            self._overlay.text_graph_line_color,
+            "Select Graph Line Color",
+            self._overlay.set_text_graph_line_color,
         )
-        if color.isValid():
-            self._overlay.set_text_graph_line_color(color)
-            self._update_color_button(self._text_graph_color_button, color)
-            self.overlay_updated.emit()
 
     def _on_text_graph_minor_changed(self, _value):
         if self._overlay and not self._updating_ui:
@@ -943,11 +995,12 @@ class SettingsPanel(QWidget):
     def _on_bar_color_clicked(self):
         if not self._overlay:
             return
-        color = QColorDialog.getColor(self._overlay.bar_color, self, "Select Bar Color")
-        if color.isValid():
-            self._overlay.set_bar_color(color)
-            self._update_color_button(self._bar_color_button, color)
-            self.overlay_updated.emit()
+        self._pick_color(
+            self._bar_color_button,
+            self._overlay.bar_color,
+            "Select Bar Color",
+            self._overlay.set_bar_color,
+        )
 
     def _on_logo_select_clicked(self):
         if not self._overlay:
@@ -1073,25 +1126,17 @@ class SettingsPanel(QWidget):
 
     def _on_gauge_rpm_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            min_rpm = self._gauge_min_rpm_spin.value()
-            max_rpm = self._gauge_max_rpm_spin.value()
-            if max_rpm <= min_rpm:
-                max_rpm = min_rpm + 100
-                self._gauge_max_rpm_spin.blockSignals(True)
-                self._gauge_max_rpm_spin.setValue(max_rpm)
-                self._gauge_max_rpm_spin.blockSignals(False)
+            min_rpm, max_rpm = self._clamp_max_above_min(
+                self._gauge_min_rpm_spin, self._gauge_max_rpm_spin, 100
+            )
             self._overlay.set_gauge_rpm_range(min_rpm, max_rpm)
             self.overlay_updated.emit()
 
     def _on_gauge_tick_steps_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            minor = self._gauge_minor_tick_spin.value()
-            major = self._gauge_major_tick_spin.value()
-            if major < minor:
-                major = minor
-                self._gauge_major_tick_spin.blockSignals(True)
-                self._gauge_major_tick_spin.setValue(major)
-                self._gauge_major_tick_spin.blockSignals(False)
+            minor, major = self._clamp_max_above_min(
+                self._gauge_minor_tick_spin, self._gauge_major_tick_spin, 0
+            )
             self._overlay.set_gauge_tick_steps(minor, major)
             self.overlay_updated.emit()
 
@@ -1107,13 +1152,9 @@ class SettingsPanel(QWidget):
 
     def _on_gauge_shift_range_changed(self, _value):
         if self._overlay and not self._updating_ui:
-            start = self._gauge_shift_start_spin.value()
-            end = self._gauge_shift_end_spin.value()
-            if end <= start:
-                end = start + 100
-                self._gauge_shift_end_spin.blockSignals(True)
-                self._gauge_shift_end_spin.setValue(end)
-                self._gauge_shift_end_spin.blockSignals(False)
+            start, end = self._clamp_max_above_min(
+                self._gauge_shift_start_spin, self._gauge_shift_end_spin, 100
+            )
             self._overlay.set_gauge_shift_range(start, end)
             self.overlay_updated.emit()
 
@@ -1122,12 +1163,13 @@ class SettingsPanel(QWidget):
             return
         attr = f"gauge_shift_{role}_color"
         current = getattr(self._overlay, attr, QColor("#ffffff"))
-        color = QColorDialog.getColor(current, self, f"Select {role.title()} Color")
-        if color.isValid():
-            self._overlay.set_gauge_shift_color(role, color)
-            button = getattr(self, f"_gauge_shift_{role}_button")
-            self._update_color_button(button, color)
-            self.overlay_updated.emit()
+        button = getattr(self, f"_gauge_shift_{role}_button")
+        self._pick_color(
+            button,
+            current,
+            f"Select {role.title()} Color",
+            lambda color: self._overlay.set_gauge_shift_color(role, color),
+        )
 
     def _on_toggle(self):
         self._collapsed = not self._collapsed

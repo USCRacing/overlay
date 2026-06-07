@@ -15,6 +15,7 @@ from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from PyQt6.QtCore import Qt, QRectF
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class BarOverlay(QWidget):
@@ -131,16 +132,12 @@ class BarOverlay(QWidget):
 
         w, h = self.width(), self.height()
 
-        # Background card
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-        border_alpha = max(0, int(50 * self._background_opacity))
-        painter.setBrush(QBrush(bg))
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(
+        draw_overlay_card(
+            painter,
             self.rect().adjusted(1, 1, -1, -1),
-            T.RADIUS_MD,
-            T.RADIUS_MD,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_MD,
         )
 
         pad_x = 8

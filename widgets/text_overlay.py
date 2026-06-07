@@ -1,10 +1,11 @@
 import math
 
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QFontMetrics, QPainterPath
+from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QFontMetrics, QPainterPath
 from PyQt6.QtCore import Qt, QPointF, QRectF, QSize
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class TextOverlay(QWidget):
@@ -189,12 +190,13 @@ class TextOverlay(QWidget):
             self._draw_compact_layout(painter, rect.adjusted(10, 6, -10, -6))
 
     def _draw_background(self, painter, rect):
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-        border_alpha = max(0, int(50 * self._background_opacity))
-        painter.setBrush(QBrush(bg))
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(rect, T.RADIUS_MD, T.RADIUS_MD)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_MD,
+        )
 
     def _draw_compact_layout(self, painter, rect):
         gap = 10

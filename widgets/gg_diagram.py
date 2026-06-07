@@ -1,10 +1,11 @@
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 _C_PANEL_TOP = QColor(T.BG_SURFACE)
@@ -140,24 +141,20 @@ class GGDiagram(QWidget):
         self._draw_current_point(painter, plot_rect)
 
     def _draw_background(self, painter, rect):
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        gradient.setColorAt(0.0, _C_PANEL_TOP)
-        gradient.setColorAt(0.55, _C_PANEL_BASE)
-        gradient.setColorAt(1.0, _C_PANEL_BOTTOM)
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
-        if self._background_opacity > 0.01:
-            overlay = QColor(self._background_color)
-            overlay.setAlpha(int(255 * self._background_opacity))
-            painter.setBrush(overlay)
-            painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(255, 255, 255, 38), 1))
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), T.RADIUS_LG, T.RADIUS_LG)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_LG,
+            base_gradient=[
+                (0.0, _C_PANEL_TOP),
+                (0.55, _C_PANEL_BASE),
+                (1.0, _C_PANEL_BOTTOM),
+            ],
+            border_alpha=38,
+            border_inset=0.5,
+        )
 
     def _draw_grid(self, painter, plot_rect):
         center = plot_rect.center()
