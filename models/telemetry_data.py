@@ -1,4 +1,6 @@
 import re
+
+from parsers.ldparser import ldData
 from .channel import Channel
 
 
@@ -32,12 +34,6 @@ class TelemetryData:
         return dict(self._derived_channel_definitions)
 
     def load_from_ld(self, filepath):
-        import sys
-        import os
-
-        sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-        from parsers.ldparser import ldData
-
         self._ld_data = ldData.fromfile(filepath)
 
         self._metadata = {
@@ -55,6 +51,7 @@ class TelemetryData:
             self._metadata["event_session"] = getattr(event, "session", None)
             self._metadata["event_comment"] = getattr(event, "comment", None)
 
+        max_duration = 0.0
         for chan in self._ld_data.channs:
             try:
                 data = chan.data
@@ -66,11 +63,9 @@ class TelemetryData:
 
             ch = Channel(name=chan.name, data=data, unit=unit, frequency=freq)
             self._channels[chan.name] = ch
+            max_duration = max(max_duration, len(ch.data) / freq)
 
-        if self._channels:
-            first_channel = next(iter(self._channels.values()))
-            if first_channel.frequency and first_channel.frequency > 0:
-                self._duration = len(first_channel.data) / first_channel.frequency
+        self._duration = max_duration
 
     def get_channel(self, name):
         return self._channels.get(name)
