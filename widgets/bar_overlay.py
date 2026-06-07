@@ -115,7 +115,7 @@ class BarOverlay(QWidget):
         try:
             return self._value_format.format(value=self._value)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-            return "--"
+            return str(self._value)
 
     @staticmethod
     def _safe_float(value):

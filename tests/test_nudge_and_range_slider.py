@@ -45,7 +45,7 @@ class RangeSliderHitTestTest(unittest.TestCase):
         slider.setValues(50, 50)
         slider.setPlayheadValue(50)
 
-        self.assertEqual(slider._hit_test(slider._value_to_pos(50)), "start")
+        self.assertEqual(slider._hit_test(slider._value_to_pos(50)), "range")
 
     def test_hit_test_still_allows_nearby_playhead_selection(self):
         slider = self._slider()

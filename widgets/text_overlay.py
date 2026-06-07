@@ -164,7 +164,7 @@ class TextOverlay(QWidget):
         try:
             return self._format.format(value=self._value)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-            return "--"
+            return str(self._value)
 
     def _display_title(self):
         return self._title.strip() or self._channel_name or "Channel"
