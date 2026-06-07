@@ -16,6 +16,8 @@ Visual design mirrors the Motorsport digital instrument cluster:
 Public API
 ----------
 set_rpm(value)          Animate needle to new RPM value.
+set_rpm_immediate(value, frame_time=None)
+                        Set RPM directly for deterministic export rendering.
 set_speed(value)        Update digital speed readout.
 set_max_rpm(value)      Configure RPM scale upper limit (default 15 000).
 set_background(color, opacity)  Standard overlay background interface.
@@ -187,7 +189,7 @@ class GaugeOverlay(QWidget):
 
     # ---------------------------------------------------------------- Public API
     def set_rpm(self, value):
-        self._rpm = max(float(self._min_rpm), min(float(value), self._max_rpm))
+        self._rpm = self._clamp_rpm(value)
         target_angle = self._angle_for_rpm(self._rpm)
         self._animation.stop()
         self._animation.setStartValue(self._needle_angle)
@@ -201,6 +203,29 @@ class GaugeOverlay(QWidget):
         else:
             if self._flash_timer.isActive():
                 self._flash_timer.stop()
+            self._flash_on = True
+
+        self.update()
+
+    def set_rpm_immediate(self, value, frame_time=None):
+        self._rpm = self._clamp_rpm(value)
+        self._animation.stop()
+        self._needle_angle = self._angle_for_rpm(self._rpm)
+        if self._flash_timer.isActive():
+            self._flash_timer.stop()
+
+        if self._shift_lights_enabled and self._rpm >= self._shift_end_rpm:
+            if frame_time is None:
+                self._flash_on = True
+            else:
+                try:
+                    phase_time = float(frame_time)
+                except (TypeError, ValueError):
+                    phase_time = 0.0
+                if not math.isfinite(phase_time):
+                    phase_time = 0.0
+                self._flash_on = int(phase_time * 10) % 2 == 0
+        else:
             self._flash_on = True
 
         self.update()
@@ -294,6 +319,9 @@ class GaugeOverlay(QWidget):
         rpm_span = max(1.0, self._max_rpm - self._min_rpm)
         ratio = max(0.0, min(1.0, (rpm - self._min_rpm) / rpm_span))
         return _ARC_START + ratio * _ARC_SPAN
+
+    def _clamp_rpm(self, value):
+        return max(float(self._min_rpm), min(float(value), self._max_rpm))
 
     # ---------------------------------------------------------------- Paint
     def paintEvent(self, a0):
