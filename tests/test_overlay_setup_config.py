@@ -1,4 +1,5 @@
 import base64
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,44 @@ class OverlaySetupConfigTest(unittest.TestCase):
             path = Path(tmp_dir) / "setup.json"
             save_setup(path, setup)
             self.assertTrue(path.exists())
+
+    def test_input_hud_setup_reload_preserves_saved_channels(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+        from PyQt6.QtWidgets import QApplication
+
+        from views.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        window = MainWindow()
+        setup = {
+            "schema_version": 1,
+            "math_channels": [],
+            "assets": {},
+            "overlays": [
+                {
+                    "key": "input_hud_custom",
+                    "type": "input_hud",
+                    "title": "Input HUD",
+                    "channels": {
+                        "throttle": "Driver Throttle",
+                        "brake": "Brake Pressure",
+                        "steering": "Steering Angle",
+                    },
+                }
+            ],
+        }
+        try:
+            window._replace_overlay_setup(setup, require_telemetry=False)
+
+            overlay = window._overlays["input_hud_custom"]
+            self.assertEqual(overlay.input_hud_throttle_channel, "Driver Throttle")
+            self.assertEqual(overlay.input_hud_brake_channel, "Brake Pressure")
+            self.assertEqual(overlay.input_hud_steering_channel, "Steering Angle")
+        finally:
+            window.close()
+            window.deleteLater()
 
 
 if __name__ == "__main__":

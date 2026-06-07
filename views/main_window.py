@@ -3,6 +3,7 @@ import math
 import os
 import shutil
 import tempfile
+import threading
 
 from PyQt6.QtWidgets import (
     QMainWindow,
@@ -24,7 +25,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, QPointF
+from PyQt6.QtCore import Qt, QPointF, QObject, QThread, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
@@ -104,6 +105,151 @@ CHANNEL_PATTERNS = {
     "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
     "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
 }
+
+
+class _ExportFrameRequest:
+    def __init__(self, frame_bytes, frame_time, target_width, target_height):
+        self.frame_bytes = frame_bytes
+        self.frame_time = frame_time
+        self.target_width = target_width
+        self.target_height = target_height
+        self.result = None
+        self.error = None
+        self.done = threading.Event()
+
+
+class _ExportWorker(QObject):
+    status = pyqtSignal(str)
+    progress = pyqtSignal(int)
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+    cancelled = pyqtSignal(str)
+    compose_requested = pyqtSignal(object)
+    finished = pyqtSignal()
+
+    def __init__(self, video_path, output_path, start_time, end_time, quality, parent=None):
+        super().__init__(parent)
+        self.video_path = video_path
+        self.output_path = output_path
+        self.start_time = start_time
+        self.end_time = end_time
+        self.quality = quality
+        self._cancelled = False
+
+    @pyqtSlot()
+    def run(self):
+        try:
+            render_export(
+                self.video_path,
+                self.output_path,
+                self.start_time,
+                self.end_time,
+                self.quality,
+                compose_frame_callback=self._compose_frame,
+                progress_callback=self._on_progress,
+                status_callback=self.status.emit,
+                should_cancel=self._should_cancel,
+            )
+            self.succeeded.emit(self.output_path)
+        except ExportCancelled as exc:
+            self.cancelled.emit(str(exc) or "Export cancelled.")
+        except ExportError as exc:
+            self.failed.emit(str(exc) or "Export failed.")
+        except Exception as exc:
+            self.failed.emit(f"Unexpected export error: {exc}")
+        finally:
+            self.finished.emit()
+
+    @pyqtSlot()
+    def cancel(self):
+        self._cancelled = True
+
+    def _should_cancel(self):
+        return self._cancelled
+
+    def _on_progress(self, done, total):
+        self.progress.emit(int(done / max(1, total) * 100))
+
+    def _compose_frame(self, frame_bytes, frame_time, target_width, target_height):
+        if self._cancelled:
+            raise ExportCancelled("Export cancelled")
+
+        request = _ExportFrameRequest(frame_bytes, frame_time, target_width, target_height)
+        self.compose_requested.emit(request)
+        request.done.wait()
+
+        if request.error is not None:
+            raise request.error
+        if request.result is None:
+            raise ExportError("Export frame composition failed.")
+        return request.result
+
+
+class _ExportUiBridge(QObject):
+    def __init__(self, main_window, dialog, output_path, overlay_items, parent=None):
+        super().__init__(parent)
+        self._main_window = main_window
+        self._dialog = dialog
+        self._output_path = output_path
+        self._overlay_items = overlay_items
+        self._terminal = False
+
+    @pyqtSlot(str)
+    def set_status(self, message):
+        if not self._terminal:
+            self._dialog.set_status(message)
+
+    @pyqtSlot(int)
+    def set_progress(self, percent):
+        if not self._terminal:
+            self._dialog.set_progress(percent)
+
+    @pyqtSlot(object)
+    def compose_frame_request(self, request):
+        try:
+            if self._main_window._export_cancelled:
+                raise ExportCancelled("Export cancelled")
+            request.result = compose_overlay_frame(
+                request.frame_bytes,
+                request.frame_time,
+                request.target_width,
+                request.target_height,
+                self._overlay_items,
+                self._main_window._telemetry_data,
+                self._main_window._sync_offset,
+                self._main_window._update_overlays_at_time,
+            )
+        except Exception as exc:
+            request.error = exc
+        finally:
+            request.done.set()
+
+    @pyqtSlot(str)
+    def export_succeeded(self, path):
+        self._terminal = True
+        self._dialog.set_success_mode(f"Export successful. Saved to:\n{path}")
+
+    @pyqtSlot(str)
+    def export_failed(self, message):
+        self._terminal = True
+        self._main_window._delete_export_temp_file(self._output_path)
+        self._dialog.set_error_mode(message)
+
+    @pyqtSlot(str)
+    def export_cancelled(self, message):
+        self._terminal = True
+        self._main_window._delete_export_temp_file(self._output_path)
+        self._dialog.set_cancelled_mode(message or "Export cancelled.")
+
+    @pyqtSlot()
+    def export_finished(self):
+        self._main_window._exporting = False
+        self._main_window._export_cancelled = False
+        self._main_window._export_thread = None
+        self._main_window._export_worker = None
+        self._main_window._export_bridge = None
+        self.deleteLater()
+
 
 class OverlayAdapter:
     def __init__(
@@ -855,6 +1001,9 @@ class MainWindow(QMainWindow):
         self._resume_after_drag = False
         self._export_cancelled = False
         self._exporting = False
+        self._export_thread = None
+        self._export_worker = None
+        self._export_bridge = None
         self._setup_ui()
         if self._startup_setup_warning:
             QMessageBox.warning(self, "Overlay Setup", self._startup_setup_warning)
@@ -1596,12 +1745,13 @@ class MainWindow(QMainWindow):
                 overlay.bar_height = size.height()
 
         if overlay_type == "input_hud":
-            overlay.input_hud_throttle_channel = default_channel_key
-            overlay.input_hud_brake_channel = default_channel_y_key
-            overlay.input_hud_steering_channel = "Steering"
-            overlay.background_override = True
-            overlay.background_color = QColor(T.INSTRUMENT_INPUT_BG)
-            overlay.background_opacity = 0.78
+            if setup_config is None:
+                overlay.input_hud_throttle_channel = default_channel_key
+                overlay.input_hud_brake_channel = default_channel_y_key
+                overlay.input_hud_steering_channel = "Steering"
+                overlay.background_override = True
+                overlay.background_color = QColor(T.INSTRUMENT_INPUT_BG)
+                overlay.background_opacity = 0.78
             widget.set_history_seconds(overlay.input_hud_history_seconds)
             widget.set_steering_degrees_range(overlay.input_hud_steering_degrees_range)
 
@@ -2766,18 +2916,6 @@ class MainWindow(QMainWindow):
             self._video_player.relayout_overlays()
             overlay_items = build_overlay_snapshot(self._overlays, self._video_player)
 
-            def compose_frame(frame_bytes, frame_time, target_width, target_height):
-                return compose_overlay_frame(
-                    frame_bytes,
-                    frame_time,
-                    target_width,
-                    target_height,
-                    overlay_items,
-                    self._telemetry_data,
-                    self._sync_offset,
-                    self._update_overlays_at_time,
-                )
-
             dialog.set_busy(True)
             dialog.set_status("Starting export...")
             dialog.set_progress(0)
@@ -2785,56 +2923,38 @@ class MainWindow(QMainWindow):
             self._exporting = True
             self._export_cancelled = False
 
-            def progress_callback(done, total):
-                dialog.set_progress(int(done / max(1, total) * 100))
-                from PyQt6.QtWidgets import QApplication
+            thread = QThread(self)
+            worker = _ExportWorker(
+                self._video_path,
+                output_path,
+                start_time,
+                end_time,
+                quality,
+            )
+            worker.moveToThread(thread)
+            bridge = _ExportUiBridge(self, dialog, output_path, overlay_items, self)
+            self._export_thread = thread
+            self._export_worker = worker
+            self._export_bridge = bridge
 
-                QApplication.processEvents()
-
-            def status_callback(message):
-                dialog.set_status(message)
-                from PyQt6.QtWidgets import QApplication
-
-                QApplication.processEvents()
-
-            try:
-                render_export(
-                    self._video_path,
-                    output_path,
-                    start_time,
-                    end_time,
-                    quality,
-                    compose_frame_callback=compose_frame,
-                    progress_callback=progress_callback,
-                    status_callback=status_callback,
-                    should_cancel=lambda: self._export_cancelled,
-                )
-                dialog.set_progress(100)
-                dialog.set_success_mode(f"Export successful. Saved to:\n{output_path}")
-                from PyQt6.QtWidgets import QApplication
-
-                QApplication.processEvents()
-                QMessageBox.information(
-                    dialog,
-                    "Export Successful",
-                    f"Export successful.\n\nSaved to:\n{output_path}",
-                )
-            except ExportCancelled as exc:
-                self._delete_export_temp_file(output_path)
-                dialog.set_cancelled_mode(str(exc) or "Export cancelled.")
-            except ExportError as exc:
-                self._delete_export_temp_file(output_path)
-                dialog.set_error_mode(str(exc) or "Export failed.")
-            except Exception as exc:
-                self._delete_export_temp_file(output_path)
-                dialog.set_error_mode(f"Unexpected export error: {exc}")
-            finally:
-                self._exporting = False
-                self._export_cancelled = False
+            thread.started.connect(worker.run)
+            worker.status.connect(bridge.set_status)
+            worker.progress.connect(bridge.set_progress)
+            worker.compose_requested.connect(bridge.compose_frame_request)
+            worker.succeeded.connect(bridge.export_succeeded)
+            worker.failed.connect(bridge.export_failed)
+            worker.cancelled.connect(bridge.export_cancelled)
+            worker.finished.connect(thread.quit)
+            worker.finished.connect(worker.deleteLater)
+            thread.finished.connect(bridge.export_finished)
+            thread.finished.connect(thread.deleteLater)
+            thread.start()
 
         def cancel_export():
             if self._exporting:
                 self._export_cancelled = True
+                if self._export_worker is not None:
+                    self._export_worker.cancel()
                 dialog.set_cancelling_mode()
                 return
             dialog.close()
