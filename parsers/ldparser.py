@@ -443,10 +443,14 @@ class ldChan(object):
         name,
         short_name,
         unit,
+        raw_dtype_a=None,
+        raw_dtype=None,
     ):
         self._f = _f
         self.meta_ptr = meta_ptr
         self._data = None
+        self.raw_dtype_a = raw_dtype_a
+        self.raw_dtype = raw_dtype
         (
             self.prev_meta_ptr,
             self.next_meta_ptr,
@@ -499,6 +503,8 @@ class ldChan(object):
                 unit,
             ) = struct.unpack(ldChan.fmt, f.read(struct.calcsize(ldChan.fmt)))
         name, short_name, unit = map(decode_string, [name, short_name, unit])
+        raw_dtype_a = dtype_a
+        raw_dtype = dtype
 
         def safe_get(lst, idx):
             if idx < 0 or idx >= len(lst):
@@ -509,6 +515,8 @@ class ldChan(object):
             dtype = safe_get([None, np.float16, None, np.float32], dtype - 1)
         elif dtype_a in [0, 0x03, 0x05]:
             dtype = safe_get([None, np.int16, None, np.int32], dtype - 1)
+        elif dtype_a == 0x06 and dtype == 0x04:
+            dtype = np.uint32
         elif dtype_a == 0x08 and dtype == 0x08:
             dtype = np.dtype("<d")
         else:
@@ -529,6 +537,8 @@ class ldChan(object):
             name,
             short_name,
             unit,
+            raw_dtype_a=raw_dtype_a,
+            raw_dtype=raw_dtype,
         )
 
     def write(self, f, n):
@@ -562,6 +572,11 @@ class ldChan(object):
     @property
     def data(self):
         if self.dtype is None:
+            if self.raw_dtype_a is not None and self.raw_dtype is not None:
+                raise ValueError(
+                    f"Channel {self.name} has unknown data type "
+                    f"(dtype_a=0x{self.raw_dtype_a:04x}, dtype=0x{self.raw_dtype:04x})"
+                )
             raise ValueError(f"Channel {self.name} has unknown data type")
         if self._data is None:
             with open(self._f, "rb") as f:

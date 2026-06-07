@@ -147,6 +147,9 @@ class SettingsPanel(QWidget):
         single_step=None,
         suffix="",
         prefix="",
+        width=None,
+        min_width=None,
+        max_width=None,
         value_changed=None,
     ):
         spin = spin_cls()
@@ -160,6 +163,13 @@ class SettingsPanel(QWidget):
         if prefix:
             spin.setPrefix(prefix)
         spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        if width is not None:
+            spin.setFixedWidth(width)
+        else:
+            if min_width is not None:
+                spin.setMinimumWidth(min_width)
+            if max_width is not None:
+                spin.setMaximumWidth(max_width)
         if value_changed is not None:
             spin.valueChanged.connect(value_changed)
         return spin
@@ -179,6 +189,7 @@ class SettingsPanel(QWidget):
         min_single_step=None,
         max_single_step=None,
         suffix="",
+        spin_width=None,
         value_changed=None,
     ):
         max_range = max_range or min_range
@@ -192,6 +203,7 @@ class SettingsPanel(QWidget):
             decimals=decimals,
             single_step=min_step,
             suffix=suffix,
+            width=spin_width,
             value_changed=value_changed,
         )
         max_spin = self._make_spin_box(
@@ -201,6 +213,7 @@ class SettingsPanel(QWidget):
             decimals=decimals,
             single_step=max_step,
             suffix=suffix,
+            width=spin_width,
             value_changed=value_changed,
         )
         min_label_widget = (
@@ -379,6 +392,7 @@ class SettingsPanel(QWidget):
             max_icon="fa5s.chevron-up",
             min_range=(-1000000, 1000000),
             decimals=3,
+            spin_width=84,
             value_changed=self._on_text_graph_range_changed,
         )
         text_layout.addLayout(text_range_row)
@@ -388,13 +402,14 @@ class SettingsPanel(QWidget):
         minor_row = QHBoxLayout()
         minor_label = QLabel("Minor Interval")
         minor_label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
-        self._text_graph_minor_interval_spin = NoWheelDoubleSpinBox()
-        self._text_graph_minor_interval_spin.setRange(0.000001, 1000000)
-        self._text_graph_minor_interval_spin.setDecimals(3)
-        self._text_graph_minor_interval_spin.setSingleStep(1.0)
-        self._text_graph_minor_interval_spin.setFixedHeight(T.CONTROL_HEIGHT_SM)
-        self._text_graph_minor_interval_spin.valueChanged.connect(
-            self._on_text_graph_minor_changed
+        self._text_graph_minor_interval_spin = self._make_spin_box(
+            NoWheelDoubleSpinBox,
+            0.000001,
+            1000000,
+            decimals=3,
+            single_step=1.0,
+            width=92,
+            value_changed=self._on_text_graph_minor_changed,
         )
         minor_row.addWidget(minor_label)
         minor_row.addStretch()
