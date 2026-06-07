@@ -31,6 +31,8 @@ class BarOverlay(QWidget):
         self._custom_size = False
         self._default_vertical_size = (60, 130)
         self._default_horizontal_size = (200, 52)
+        self._label_font = T.font(8, QFont.Weight.Medium)
+        self._value_font = T.font(9, QFont.Weight.DemiBold)
         self.setFixedSize(*self._default_vertical_size)
 
     # ---------------------------------------------------------------- Setters
@@ -120,10 +122,7 @@ class BarOverlay(QWidget):
         # Label at top
         label_h = 0
         if self._label:
-            f_label = QFont(["Inter", "Helvetica Neue", "Arial"])
-            f_label.setPointSize(8)
-            f_label.setWeight(QFont.Weight.Medium)
-            painter.setFont(f_label)
+            painter.setFont(self._label_font)
             painter.setPen(QPen(QColor(T.TEXT_MUTED)))
             label_rect = QRectF(pad_x, pad_y, w - 2 * pad_x, 14)
             painter.drawText(
@@ -157,10 +156,7 @@ class BarOverlay(QWidget):
 
             # Value text centred in bar
             if self._show_value:
-                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
-                f_val.setPointSize(9)
-                f_val.setWeight(QFont.Weight.DemiBold)
-                painter.setFont(f_val)
+                painter.setFont(self._value_font)
                 painter.setPen(QPen(QColor(T.TEXT_PRIMARY)))
                 painter.drawText(
                     track_rect.toRect(),
@@ -190,10 +186,7 @@ class BarOverlay(QWidget):
 
             # Value
             if self._show_value:
-                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
-                f_val.setPointSize(9)
-                f_val.setWeight(QFont.Weight.DemiBold)
-                painter.setFont(f_val)
+                painter.setFont(self._value_font)
                 painter.setPen(QPen(QColor(T.TEXT_PRIMARY)))
                 painter.drawText(
                     track_rect.toRect(),
