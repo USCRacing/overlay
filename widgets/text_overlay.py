@@ -158,10 +158,13 @@ class TextOverlay(QWidget):
     def _formatted_text(self) -> str:
         if self._value is None:
             return "--"
+        numeric_value = self._safe_float(self._value)
+        if not math.isfinite(numeric_value):
+            return "--"
         try:
             return self._format.format(value=self._value)
-        except Exception:
-            return str(self._value)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return "--"
 
     def _display_title(self):
         return self._title.strip() or self._channel_name or "Channel"

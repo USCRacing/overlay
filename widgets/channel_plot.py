@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -9,6 +11,7 @@ import utils.theme as T
 
 DEFAULT_VIEW_SECONDS = 60.0
 MIN_SELECTION_WIDTH = 0.001
+logger = logging.getLogger(__name__)
 
 
 def visible_time_indices(time_array, start_time, end_time):
@@ -249,17 +252,38 @@ class ChannelPlot(QWidget):
         )
 
     def set_data(self, data, time_array):
-        self._channel_data = np.asarray(data) if data is not None else None
-        self._time_array = np.asarray(time_array) if time_array is not None else None
+        channel_data = np.asarray(data) if data is not None else None
+        time_values = np.asarray(time_array) if time_array is not None else None
 
-        if self._channel_data is not None and self._time_array is not None:
-            finite_mask = np.isfinite(self._channel_data) & np.isfinite(self._time_array)
-            if np.any(finite_mask):
-                self._channel_data = self._channel_data[finite_mask]
-                self._time_array = self._time_array[finite_mask]
+        if channel_data is not None and time_values is not None:
+            if channel_data.ndim != 1 or time_values.ndim != 1:
+                logger.warning(
+                    "Rejected plot data for %s: expected 1D arrays, got data shape %s and "
+                    "time shape %s",
+                    self._channel_name or "<unnamed>",
+                    channel_data.shape,
+                    time_values.shape,
+                )
+                return
+            if len(channel_data) != len(time_values):
+                logger.warning(
+                    "Rejected plot data for %s: data length %s does not match time length %s",
+                    self._channel_name or "<unnamed>",
+                    len(channel_data),
+                    len(time_values),
+                )
+                return
+
+            finite_time_mask = np.isfinite(time_values)
+            if np.any(finite_time_mask):
+                channel_data = channel_data[finite_time_mask]
+                time_values = time_values[finite_time_mask]
             else:
-                self._channel_data = np.array([])
-                self._time_array = np.array([])
+                channel_data = np.array([])
+                time_values = np.array([])
+
+        self._channel_data = channel_data
+        self._time_array = time_values
 
         if self._channel_data is not None and self._time_array is not None:
             self.data_curve.setData(self._time_array, self._channel_data)
