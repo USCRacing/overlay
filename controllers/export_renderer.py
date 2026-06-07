@@ -1,4 +1,5 @@
 import json
+import math
 import subprocess
 from PyQt6.QtGui import QImage, QPainter
 
@@ -80,6 +81,35 @@ def _probe_video(video_path):
         "bit_rate": bit_rate,
         "has_audio": audio_stream is not None,
     }
+
+
+def _quality_video_settings(quality, source_width, source_height):
+    if quality != "1080p":
+        return source_width, source_height, None
+
+    target_width = 1920
+    target_height = 1080
+    scale_filter = (
+        f"scale={target_width}:{target_height}:force_original_aspect_ratio=decrease,"
+        f"pad={target_width}:{target_height}:(ow-iw)/2:(oh-ih)/2"
+    )
+    return target_width, target_height, scale_filter
+
+
+def _calculate_total_frames(duration, fps):
+    if duration <= 0 or fps <= 0:
+        return 0
+    return max(1, int(math.ceil((duration * fps) - 1e-9)))
+
+
+def _emit_progress(progress_callback, emitted_frames, total_frames):
+    if not progress_callback or emitted_frames <= 0:
+        return
+    progress_total = max(1, total_frames)
+    if emitted_frames >= progress_total:
+        progress_callback(emitted_frames, emitted_frames)
+    else:
+        progress_callback(emitted_frames, progress_total)
 
 
 def build_overlay_snapshot(overlays, video_player):
@@ -216,19 +246,17 @@ def render_export(
     if target_width <= 0 or target_height <= 0:
         raise ExportError("Invalid video dimensions.")
 
-    scale_filter = None
-    if quality == "1080p":
-        target_width = 1920
-        target_height = 1080
-        scale_filter = f"scale={target_width}:{target_height}"
+    target_width, target_height, scale_filter = _quality_video_settings(
+        quality,
+        target_width,
+        target_height,
+    )
 
     if status_callback:
         status_callback("Preparing export...")
 
     duration_sel = end_time - start_time
-    total_frames = int(round(duration_sel * fps))
-    if total_frames < 1:
-        total_frames = 1
+    total_frames = _calculate_total_frames(duration_sel, fps)
 
     decoder_cmd = [
         "ffmpeg",
@@ -315,6 +343,7 @@ def render_export(
 
     frame_size = int(target_width * target_height * 4)
     cancelled = False
+    emitted_frames = 0
 
     try:
         if status_callback:
@@ -347,8 +376,8 @@ def render_export(
             except BrokenPipeError:
                 break
 
-            if progress_callback:
-                progress_callback(frame_idx + 1, total_frames)
+            emitted_frames += 1
+            _emit_progress(progress_callback, emitted_frames, total_frames)
     except Exception:
         decoder.kill()
         encoder.kill()
@@ -382,6 +411,9 @@ def render_export(
         if encoder.stderr is not None:
             error_output = encoder.stderr.read().decode("utf-8", errors="ignore")
         raise ExportError(error_output or "FFmpeg encode failed.")
+
+    if emitted_frames > 0 and emitted_frames < total_frames:
+        _emit_progress(progress_callback, emitted_frames, emitted_frames)
 
     if status_callback:
         status_callback("Export complete")
