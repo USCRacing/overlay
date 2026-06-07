@@ -566,23 +566,16 @@ class ldChan(object):
         if self._data is None:
             with open(self._f, "rb") as f:
                 f.seek(self.data_ptr)
-                try:
-                    self._data = np.fromfile(f, count=self.data_len, dtype=self.dtype)
-                    self._data = (
-                        self._data / self.scale * pow(10.0, -self.dec) + self.shift
-                    ) * self.mul
-                    if len(self._data) != self.data_len:
-                        raise ValueError("Not all data read!")
-                except ValueError as v:
-                    print(
-                        v,
-                        self.name,
-                        self.freq,
-                        hex(self.data_ptr),
-                        hex(self.data_len),
-                        hex(len(self._data)),
-                        hex(f.tell()),
+                raw_data = np.fromfile(f, count=self.data_len, dtype=self.dtype)
+                if len(raw_data) != self.data_len:
+                    self._data = None
+                    raise ValueError(
+                        f"Channel {self.name} data is incomplete: "
+                        f"expected {self.data_len} samples, read {len(raw_data)}"
                     )
+                self._data = (
+                    raw_data / self.scale * pow(10.0, -self.dec) + self.shift
+                ) * self.mul
         return self._data
 
     def __str__(self):

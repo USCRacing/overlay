@@ -2413,6 +2413,20 @@ class MainWindow(QMainWindow):
             self._video_player.play()
         self._resume_after_drag = False
 
+    def _reset_telemetry_state(self):
+        self._telemetry_data = None
+        self._channel_map = {}
+        self._all_channel_names = []
+        self._multi_plot.clear_all()
+        self._populate_channel_checkboxes([])
+        self._settings_panel.set_channels([])
+        self._math_channel_button.setEnabled(False)
+        self._math_channel_button.setToolTip(
+            "Parse telemetry data before creating math channels."
+        )
+        self._update_info_panel()
+        self._update_status()
+
     def load_ld_file(self, file_path=None):
         if file_path is None:
             file_path, _ = QFileDialog.getOpenFileName(
@@ -2441,8 +2455,23 @@ class MainWindow(QMainWindow):
 
         from models.telemetry_data import TelemetryData
 
-        self._telemetry_data = TelemetryData()
-        self._telemetry_data.load_from_ld(self._ld_path)
+        telemetry_data = TelemetryData()
+        try:
+            telemetry_data.load_from_ld(self._ld_path)
+        except Exception as exc:
+            self._reset_telemetry_state()
+            QMessageBox.warning(
+                self,
+                "Telemetry Parse Failed",
+                "Could not parse the selected telemetry file.\n\n"
+                f"File: {os.path.basename(self._ld_path)}\n"
+                f"Error: {exc}\n\n"
+                "Check that the .ld file is complete, uncorrupted, and in a supported "
+                "MoTeC LD format, then try parsing again.",
+            )
+            return
+
+        self._telemetry_data = telemetry_data
 
         self._multi_plot.clear_all()
         self._map_channels()
@@ -2454,6 +2483,22 @@ class MainWindow(QMainWindow):
         self._math_channel_button.setToolTip("Create a derived channel from telemetry math.")
         self._update_plot_selection()
         self._update_status()
+
+        skipped_channels = self._telemetry_data.skipped_channels
+        if skipped_channels:
+            preview = "\n".join(
+                f"- {name}: {reason}" for name, reason in skipped_channels[:8]
+            )
+            extra = ""
+            if len(skipped_channels) > 8:
+                extra = f"\n- ...and {len(skipped_channels) - 8} more"
+            QMessageBox.warning(
+                self,
+                "Telemetry Channels Skipped",
+                "Telemetry loaded, but some channels could not be read and were skipped.\n\n"
+                f"{preview}{extra}\n\n"
+                "The file may be partially truncated or contain unsupported channel types.",
+            )
 
     def open_derived_channel_dialog(self):
         if self._telemetry_data is None:
