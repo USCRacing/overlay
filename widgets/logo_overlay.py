@@ -3,6 +3,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class LogoOverlay(QWidget):
@@ -73,12 +74,13 @@ class LogoOverlay(QWidget):
             return
 
         placeholder_rect = rect.adjusted(1, 1, -1, -1)
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-        border_alpha = max(0, int(50 * self._background_opacity))
-        painter.setBrush(bg)
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(placeholder_rect, T.RADIUS_MD, T.RADIUS_MD)
+        draw_overlay_card(
+            painter,
+            placeholder_rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_MD,
+        )
 
         text_rect = placeholder_rect.adjusted(8, 8, -8, -8)
         painter.setPen(QPen(QColor(T.TEXT_SECONDARY)))

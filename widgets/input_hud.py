@@ -1,10 +1,11 @@
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class InputHud(QWidget):
@@ -133,27 +134,28 @@ class InputHud(QWidget):
 
     def _draw_background(self, painter, rect):
         radius = T.RADIUS_LG
-        shadow = QColor(0, 0, 0, 80)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shadow)
-        painter.drawRoundedRect(rect.adjusted(0, 3, 0, 3), radius, radius)
-
         base = QColor(self._background_color)
         base.setAlpha(int(255 * self._background_opacity))
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         top = QColor(42, 45, 50, base.alpha())
         bottom = QColor(base)
-        gradient.setColorAt(0.0, top)
-        gradient.setColorAt(0.45, base)
-        gradient.setColorAt(1.0, bottom.darker(135))
-
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(rect, radius, radius)
-
-        highlight = QColor(255, 255, 255, 34)
-        painter.setPen(QPen(highlight, 1.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=radius,
+            base_gradient=[
+                (0.0, top),
+                (0.45, base),
+                (1.0, bottom.darker(135)),
+            ],
+            gradient_orientation="vertical",
+            draw_background=False,
+            border_alpha=34,
+            border_inset=0.5,
+            shadow_color=QColor(0, 0, 0, 80),
+            shadow_offset_y=3,
+        )
 
     def _draw_graph(self, painter, rect):
         painter.save()
