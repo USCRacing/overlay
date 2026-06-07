@@ -2110,7 +2110,7 @@ class MainWindow(QMainWindow):
 
         return sorted(set(timestamp for timestamp in times if math.isfinite(timestamp)))
 
-    def _update_overlays_at_time(self, time, for_export=False):
+    def _update_overlays_at_time(self, time, for_export=False, frame_time=None):
         if self._telemetry_data is None:
             return
 
@@ -2127,12 +2127,8 @@ class MainWindow(QMainWindow):
                 value = values.get(channel) if channel else None
                 if value is not None:
                     if for_export:
-                        if hasattr(overlay.widget, "_animation"):
-                            overlay.widget._animation.stop()
-                        overlay.widget._rpm = float(value)
-                        overlay.widget._needle_angle = overlay.widget._angle_for_rpm(float(value))
+                        overlay.widget.set_rpm_immediate(value, frame_time=frame_time)
                         overlay.widget.set_speed(value)
-                        overlay.widget.update()
                     else:
                         overlay.widget.set_rpm(value)
                         overlay.widget.set_speed(value)

@@ -162,7 +162,7 @@ def compose_overlay_frame(
 ):
     telemetry_time = frame_time + sync_offset
     if telemetry_data is not None:
-        update_overlays(telemetry_time, for_export=True)
+        update_overlays(telemetry_time, for_export=True, frame_time=frame_time)
 
     image = QImage(
         frame_bytes,
