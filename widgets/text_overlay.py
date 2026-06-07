@@ -159,7 +159,7 @@ class TextOverlay(QWidget):
             return "--"
         try:
             return self._format.format(value=self._value)
-        except (ValueError, KeyError):
+        except Exception:
             return str(self._value)
 
     def _display_title(self):

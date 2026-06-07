@@ -1,4 +1,3 @@
-import ast
 import copy
 import math
 import os
@@ -29,6 +28,11 @@ from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
 from utils.derived_channel import FormulaError, evaluate_formula_samples
+from utils.overlay_validation import (
+    apply_gg_transform,
+    validate_gg_transform,
+    validate_value_format,
+)
 from utils.overlay_setup_config import (
     OverlaySetupError,
     color_from_hex,
@@ -99,87 +103,6 @@ CHANNEL_PATTERNS = {
     "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
     "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
 }
-
-_SAFE_GG_FUNCTIONS = {
-    "abs": abs,
-    "min": min,
-    "max": max,
-    "round": round,
-    "sin": math.sin,
-    "cos": math.cos,
-    "tan": math.tan,
-    "asin": math.asin,
-    "acos": math.acos,
-    "atan": math.atan,
-    "atan2": math.atan2,
-    "sqrt": math.sqrt,
-    "pow": pow,
-    "log": math.log,
-    "log10": math.log10,
-    "exp": math.exp,
-    "floor": math.floor,
-    "ceil": math.ceil,
-    "radians": math.radians,
-    "degrees": math.degrees,
-}
-_SAFE_GG_CONSTANTS = {
-    "pi": math.pi,
-    "e": math.e,
-}
-_SAFE_GG_AST_NODES = (
-    ast.Expression,
-    ast.BinOp,
-    ast.UnaryOp,
-    ast.Call,
-    ast.Name,
-    ast.Load,
-    ast.Constant,
-    ast.Add,
-    ast.Sub,
-    ast.Mult,
-    ast.Div,
-    ast.FloorDiv,
-    ast.Mod,
-    ast.Pow,
-    ast.USub,
-    ast.UAdd,
-)
-
-
-def _apply_gg_transform(value, expression):
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    if not math.isfinite(value):
-        return 0.0
-
-    expression = (expression or "x").strip() or "x"
-    try:
-        tree = ast.parse(expression, mode="eval")
-        for node in ast.walk(tree):
-            if not isinstance(node, _SAFE_GG_AST_NODES):
-                raise ValueError
-            if isinstance(node, ast.Name):
-                allowed_names = {"x", *_SAFE_GG_FUNCTIONS, *_SAFE_GG_CONSTANTS}
-                if node.id not in allowed_names:
-                    raise ValueError
-            if isinstance(node, ast.Call):
-                if not isinstance(node.func, ast.Name):
-                    raise ValueError
-                if node.func.id not in _SAFE_GG_FUNCTIONS:
-                    raise ValueError
-        result = eval(
-            compile(tree, "<gg-transform>", "eval"),
-            {"__builtins__": {}},
-            {"x": value, **_SAFE_GG_FUNCTIONS, **_SAFE_GG_CONSTANTS},
-        )
-        result = float(result)
-    except Exception:
-        return value
-
-    return result if math.isfinite(result) else value
-
 
 class OverlayAdapter:
     def __init__(
@@ -567,7 +490,7 @@ class OverlayAdapter:
             )
 
     def set_text_format(self, fmt):
-        self._overlay.text_format = fmt if fmt else "{value}"
+        self._overlay.text_format = validate_value_format(fmt)
         if hasattr(self._overlay.widget, "set_format"):
             self._overlay.widget.set_format(self._overlay.text_format)
 
@@ -704,7 +627,7 @@ class OverlayAdapter:
             self._overlay.widget.set_show_value(show)
 
     def set_bar_value_format(self, fmt):
-        self._overlay.bar_value_format = fmt if fmt else "{value}"
+        self._overlay.bar_value_format = validate_value_format(fmt)
         if hasattr(self._overlay.widget, "set_value_format"):
             self._overlay.widget.set_value_format(self._overlay.bar_value_format)
 
@@ -761,8 +684,10 @@ class OverlayAdapter:
             )
 
     def set_gg_transforms(self, x_transform, y_transform):
-        self._overlay.gg_x_transform = x_transform.strip() if x_transform else "x"
-        self._overlay.gg_y_transform = y_transform.strip() if y_transform else "x"
+        validated_x = validate_gg_transform(x_transform)
+        validated_y = validate_gg_transform(y_transform)
+        self._overlay.gg_x_transform = validated_x
+        self._overlay.gg_y_transform = validated_y
 
     def set_gps_window(self, before_seconds, after_seconds):
         self._overlay.gps_window_before = float(before_seconds)
@@ -2211,16 +2136,16 @@ class MainWindow(QMainWindow):
                         samples.append(
                             (
                                 sample_time,
-                                _apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
-                                _apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
+                                apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
+                                apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
                             )
                         )
                     overlay.widget.set_history_window(time, samples)
                 else:
                     lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
                     lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
-                    lon_g = _apply_gg_transform(lon_g, overlay.gg_x_transform)
-                    lat_g = _apply_gg_transform(lat_g, overlay.gg_y_transform)
+                    lon_g = apply_gg_transform(lon_g, overlay.gg_x_transform)
+                    lat_g = apply_gg_transform(lat_g, overlay.gg_y_transform)
                     overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
 
             elif overlay.type == "bar":

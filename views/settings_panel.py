@@ -16,6 +16,11 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
+from utils.overlay_validation import (
+    OverlayValidationError,
+    validate_gg_transform,
+    validate_value_format,
+)
 from widgets.channel_selector import (
     NoWheelDoubleSpinBox,
     NoWheelSlider,
@@ -95,6 +100,35 @@ class SettingsPanel(QWidget):
         label = QLabel(text)
         label.setStyleSheet(f"color: {T.TEXT_SECONDARY}; font-size: 11px;")
         return label
+
+    @staticmethod
+    def _validation_label():
+        label = QLabel("")
+        label.setWordWrap(True)
+        label.setStyleSheet(f"color: {T.ERROR}; font-size: 10px; background: transparent;")
+        label.hide()
+        return label
+
+    @staticmethod
+    def _set_validation_feedback(line_edit, label, message=""):
+        if message:
+            line_edit.setStyleSheet(
+                f"QLineEdit {{ background-color: {T.BG_INPUT};"
+                f" border: 1px solid {T.ERROR}; border-radius: {T.RADIUS_SM}px;"
+                f" padding: 4px 8px; color: {T.TEXT_PRIMARY};"
+                f" selection-background-color: {T.ACCENT_MUTED};"
+                f" selection-color: {T.TEXT_PRIMARY}; min-height: {T.CONTROL_HEIGHT_SM}px; }}"
+                f"QLineEdit:focus {{ border-color: {T.ERROR}; }}"
+            )
+            line_edit.setToolTip(message)
+            label.setText(message)
+            label.show()
+            return
+
+        line_edit.setStyleSheet("")
+        line_edit.setToolTip("")
+        label.clear()
+        label.hide()
 
     def _setup_ui(self):
         # Outer: scroll area so panel doesn't get squashed
@@ -235,6 +269,8 @@ class SettingsPanel(QWidget):
         self._text_format_input.setPlaceholderText("e.g.  OIL TEMP: {value:.1f} °C")
         self._text_format_input.textChanged.connect(self._on_text_format_changed)
         text_layout.addWidget(self._text_format_input)
+        self._text_format_error = self._validation_label()
+        text_layout.addWidget(self._text_format_error)
         self._text_size_slider = self._create_slider("Font Size", 8, 48, 18, "px")
         text_layout.addLayout(self._text_size_slider[0])
         self._text_size_slider[1].valueChanged.connect(self._on_text_size_changed)
@@ -344,6 +380,8 @@ class SettingsPanel(QWidget):
         self._bar_value_format_input.setPlaceholderText("Value format, e.g. {value:.0f}%")
         self._bar_value_format_input.textChanged.connect(self._on_bar_value_format_changed)
         bar_layout.addWidget(self._bar_value_format_input)
+        self._bar_value_format_error = self._validation_label()
+        bar_layout.addWidget(self._bar_value_format_error)
         self._bar_show_value_checkbox = QCheckBox("Show value")
         self._bar_show_value_checkbox.stateChanged.connect(self._on_bar_show_value_changed)
         bar_layout.addWidget(self._bar_show_value_checkbox)
@@ -477,12 +515,16 @@ class SettingsPanel(QWidget):
         self._gg_x_transform_input.setPlaceholderText("X math, e.g. x - 0.12")
         self._gg_x_transform_input.textChanged.connect(self._on_gg_transforms_changed)
         gg_layout.addWidget(self._gg_x_transform_input)
+        self._gg_x_transform_error = self._validation_label()
+        gg_layout.addWidget(self._gg_x_transform_error)
 
         self._gg_y_transform_input = QLineEdit()
         self._gg_y_transform_input.setFixedHeight(T.CONTROL_HEIGHT_SM)
         self._gg_y_transform_input.setPlaceholderText("Y math, e.g. x + 0.08")
         self._gg_y_transform_input.textChanged.connect(self._on_gg_transforms_changed)
         gg_layout.addWidget(self._gg_y_transform_input)
+        self._gg_y_transform_error = self._validation_label()
+        gg_layout.addWidget(self._gg_y_transform_error)
 
         self._gg_axis_checkbox = QCheckBox("Show axis labels")
         self._gg_axis_checkbox.stateChanged.connect(self._on_gg_axis_visibility_changed)
@@ -779,6 +821,14 @@ class SettingsPanel(QWidget):
 
     def _on_text_format_changed(self, text):
         if self._overlay and not self._updating_ui:
+            try:
+                validate_value_format(text)
+            except OverlayValidationError as exc:
+                self._set_validation_feedback(
+                    self._text_format_input, self._text_format_error, str(exc)
+                )
+                return
+            self._set_validation_feedback(self._text_format_input, self._text_format_error)
             self._overlay.set_text_format(text)
             self.overlay_updated.emit()
 
@@ -870,6 +920,18 @@ class SettingsPanel(QWidget):
 
     def _on_bar_value_format_changed(self, text):
         if self._overlay and not self._updating_ui:
+            try:
+                validate_value_format(text)
+            except OverlayValidationError as exc:
+                self._set_validation_feedback(
+                    self._bar_value_format_input,
+                    self._bar_value_format_error,
+                    str(exc),
+                )
+                return
+            self._set_validation_feedback(
+                self._bar_value_format_input, self._bar_value_format_error
+            )
             self._overlay.set_bar_value_format(text)
             self.overlay_updated.emit()
 
@@ -943,6 +1005,26 @@ class SettingsPanel(QWidget):
 
     def _on_gg_transforms_changed(self):
         if self._overlay and not self._updating_ui:
+            x_error = ""
+            y_error = ""
+            try:
+                validate_gg_transform(self._gg_x_transform_input.text())
+            except OverlayValidationError as exc:
+                x_error = str(exc)
+            try:
+                validate_gg_transform(self._gg_y_transform_input.text())
+            except OverlayValidationError as exc:
+                y_error = str(exc)
+
+            self._set_validation_feedback(
+                self._gg_x_transform_input, self._gg_x_transform_error, x_error
+            )
+            self._set_validation_feedback(
+                self._gg_y_transform_input, self._gg_y_transform_error, y_error
+            )
+            if x_error or y_error:
+                return
+
             self._overlay.set_gg_transforms(
                 self._gg_x_transform_input.text(),
                 self._gg_y_transform_input.text(),
@@ -1061,6 +1143,66 @@ class SettingsPanel(QWidget):
 
     def set_toggle_visible(self, visible):
         self._toggle_button.setVisible(visible)
+
+    def _refresh_validation_feedback(self):
+        fields = [
+            (self._text_format_input, self._text_format_error),
+            (self._bar_value_format_input, self._bar_value_format_error),
+            (self._gg_x_transform_input, self._gg_x_transform_error),
+            (self._gg_y_transform_input, self._gg_y_transform_error),
+        ]
+        if not self._overlay:
+            for line_edit, label in fields:
+                self._set_validation_feedback(line_edit, label)
+            return
+
+        overlay_type = getattr(self._overlay, "overlay_type", "")
+        if overlay_type == "text":
+            self._refresh_field_validation(
+                self._text_format_input,
+                self._text_format_error,
+                validate_value_format,
+            )
+        else:
+            self._set_validation_feedback(self._text_format_input, self._text_format_error)
+
+        if overlay_type == "bar":
+            self._refresh_field_validation(
+                self._bar_value_format_input,
+                self._bar_value_format_error,
+                validate_value_format,
+            )
+        else:
+            self._set_validation_feedback(
+                self._bar_value_format_input, self._bar_value_format_error
+            )
+
+        if overlay_type == "gg":
+            self._refresh_field_validation(
+                self._gg_x_transform_input,
+                self._gg_x_transform_error,
+                validate_gg_transform,
+            )
+            self._refresh_field_validation(
+                self._gg_y_transform_input,
+                self._gg_y_transform_error,
+                validate_gg_transform,
+            )
+        else:
+            self._set_validation_feedback(
+                self._gg_x_transform_input, self._gg_x_transform_error
+            )
+            self._set_validation_feedback(
+                self._gg_y_transform_input, self._gg_y_transform_error
+            )
+
+    def _refresh_field_validation(self, line_edit, label, validator):
+        try:
+            validator(line_edit.text())
+        except OverlayValidationError as exc:
+            self._set_validation_feedback(line_edit, label, str(exc))
+            return
+        self._set_validation_feedback(line_edit, label)
 
     def set_overlay(self, overlay):
         self._updating_ui = True
@@ -1301,6 +1443,7 @@ class SettingsPanel(QWidget):
                 self._channel_y_combo.hide()
         finally:
             self._updating_ui = False
+        self._refresh_validation_feedback()
 
     def set_channels(self, channels):
         was_updating = self._updating_ui
