@@ -110,30 +110,35 @@ class RangeSlider(QWidget):
         return int(round(max(self._minimum, min(self._maximum, value))))
 
     def _hit_test(self, pos_x: float) -> str | None:
+        h_thresh = self._HANDLE_R + 5
+        p_thresh = self._HANDLE_R + 3
         start_x = self._value_to_pos(self._start_value)
         end_x = self._value_to_pos(self._end_value)
         play_x = self._value_to_pos(self._playhead_value)
 
-        h_thresh = self._HANDLE_R + 5
-        p_thresh = self._HANDLE_R + 3
-
         start_hit = abs(pos_x - start_x) <= h_thresh
         end_hit = abs(pos_x - end_x) <= h_thresh
-        if start_hit and end_hit:
-            if self._start_value == self._end_value:
-                if pos_x < start_x:
-                    return "start"
-                if pos_x > end_x:
-                    return "end"
-                return "range"
-            return "start" if abs(pos_x - start_x) <= abs(pos_x - end_x) else "end"
-        if start_hit:
-            return "start"
-        if end_hit:
-            return "end"
-        if abs(pos_x - play_x) <= p_thresh:
-            return "playhead"
-        return None
+        if start_hit and end_hit and self._start_value == self._end_value:
+            if pos_x < start_x:
+                return "start"
+            if pos_x > end_x:
+                return "end"
+            return "range"
+
+        targets = (
+            ("start", start_x, h_thresh, 0),
+            ("end", end_x, h_thresh, 1),
+            ("playhead", play_x, p_thresh, 2),
+        )
+
+        candidates = []
+        for mode, target_x, threshold, priority in targets:
+            distance = abs(pos_x - target_x)
+            if distance <= threshold:
+                candidates.append((distance, priority, mode))
+        if not candidates:
+            return None
+        return min(candidates)[2]
 
     # ------------------------------------------------------------------ Mouse
     def mousePressEvent(self, a0):

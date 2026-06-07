@@ -9,6 +9,13 @@ import utils.theme as T
 DEFAULT_VIEW_SECONDS = 60.0
 MIN_VIEW_SECONDS = 1.0
 WHEEL_ZOOM_FACTOR = 0.85
+NUDGE_RAMP_SECONDS = (
+    (3.0, 10.0),
+    (2.0, 5.0),
+    (1.0, 2.0),
+    (0.0, 1.0),
+)
+FINE_NUDGE_STEP_SECONDS = 0.1
 
 
 class MultiChannelPlot(QWidget):
@@ -235,13 +242,20 @@ class MultiChannelPlot(QWidget):
                 plot.set_selection_window(start_time, end_time, emit=False)
         self.selection_window_moved.emit(start_time, end_time)
 
-    def _apply_nudge(self, direction, shift_mode, force_large=False):
+    @staticmethod
+    def _nudge_step_for_elapsed(elapsed_seconds, shift_mode):
+        if shift_mode:
+            return FINE_NUDGE_STEP_SECONDS
+        for threshold, step in NUDGE_RAMP_SECONDS:
+            if elapsed_seconds >= threshold:
+                return step
+        return 1.0
+
+    def _apply_nudge(self, direction, shift_mode, step=None):
         if self._window_end <= self._window_start:
             return
-        if shift_mode:
-            step = 0.1
-        else:
-            step = 10.0 if force_large else 1.0
+        if step is None:
+            step = self._nudge_step_for_elapsed(0.0, shift_mode)
         delta = step * direction
         start = self._window_start + delta
         end = self._window_end + delta
@@ -334,9 +348,9 @@ class MultiChannelPlot(QWidget):
         if self._nudge_key is None:
             return
         elapsed = self._nudge_elapsed.elapsed() / 1000.0
-        force_large = (not self._nudge_shift) and elapsed >= 3.0
         direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
-        self._apply_nudge(direction, self._nudge_shift, force_large=force_large)
+        step = self._nudge_step_for_elapsed(elapsed, self._nudge_shift)
+        self._apply_nudge(direction, self._nudge_shift, step=step)
 
     def keyPressEvent(self, a0):
         if a0.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -345,7 +359,8 @@ class MultiChannelPlot(QWidget):
                 self._nudge_shift = bool(a0.modifiers() & Qt.KeyboardModifier.ShiftModifier)
                 self._nudge_elapsed.start()
                 direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
-                self._apply_nudge(direction, self._nudge_shift, force_large=False)
+                step = self._nudge_step_for_elapsed(0.0, self._nudge_shift)
+                self._apply_nudge(direction, self._nudge_shift, step=step)
                 self._nudge_timer.start()
                 a0.accept()
                 return
