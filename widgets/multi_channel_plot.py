@@ -90,7 +90,14 @@ class MultiChannelPlot(QWidget):
 
         plot.set_selection_enabled(True, interactive=(plot == self._master_plot))
         self._apply_view_window()
-        plot.set_selection_window(self._window_start, self._window_end, emit=False)
+        if plot == self._master_plot:
+            self._window_start, self._window_end = plot.set_selection_window(
+                self._window_start,
+                self._window_end,
+                emit=False,
+            )
+        else:
+            plot.set_selection_window(self._window_start, self._window_end, emit=False)
         plot.set_current_time(self._current_time)
 
         self._update_y_ranges()
@@ -148,12 +155,30 @@ class MultiChannelPlot(QWidget):
         return self._window_start, self._window_end
 
     def set_selection_window(self, start, end, emit=False):
-        self._window_start = start
-        self._window_end = end
-        for plot in self._channel_plots.values():
-            plot.set_selection_window(start, end, emit=False)
+        actual_start = start
+        actual_end = end
+        if self._master_plot is not None:
+            actual_start, actual_end = self._master_plot.set_selection_window(
+                start,
+                end,
+                emit=False,
+            )
+            for plot in self._channel_plots.values():
+                if plot != self._master_plot:
+                    plot.set_selection_window(actual_start, actual_end, emit=False)
+        else:
+            for plot in self._channel_plots.values():
+                actual_start, actual_end = plot.set_selection_window(
+                    actual_start,
+                    actual_end,
+                    emit=False,
+                )
+
+        self._window_start = actual_start
+        self._window_end = actual_end
         if emit:
-            self.selection_window_moved.emit(start, end)
+            self.selection_window_moved.emit(actual_start, actual_end)
+        return actual_start, actual_end
 
     def get_channel_names(self):
         return list(self._channel_plots.keys())
