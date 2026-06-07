@@ -39,6 +39,11 @@ class Config:
 
     def __init__(self):
         self._custom_settings = {}
+        self._load_error = ""
+
+    @property
+    def load_error(self):
+        return self._load_error
 
     def get(self, key, default=None):
         if key in self._custom_settings:
@@ -63,18 +68,28 @@ class Config:
 
     def load(self, path):
         path = Path(path)
+        self._load_error = ""
         if not path.exists():
+            self._load_error = f"Configuration file does not exist: {path}"
             return False
 
         try:
-            with open(path, "r") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+
+            if not isinstance(data, dict):
+                self._load_error = f"Configuration file must contain a JSON object: {path}"
+                return False
 
             self._custom_settings = data.get("settings", {})
             if "overlay_positions" in data:
                 self._custom_settings["overlay_positions"] = data["overlay_positions"]
             return True
-        except (json.JSONDecodeError, IOError):
+        except json.JSONDecodeError as exc:
+            self._load_error = f"Configuration file is not valid JSON: {path} ({exc})"
+            return False
+        except OSError as exc:
+            self._load_error = f"Could not read configuration file: {path} ({exc})"
             return False
 
     def save(self, path):

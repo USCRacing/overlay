@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from config import Config
 from utils.theme import apply_theme
@@ -27,7 +27,10 @@ def main():
 
     config = Config()
     if args.config:
-        config.load(args.config)
+        if not config.load(args.config):
+            message = config.load_error or f"Failed to load configuration: {args.config}"
+            print(f"Warning: {message}", file=sys.stderr)
+            QMessageBox.warning(None, "Configuration", message)
 
     from views.main_window import MainWindow
 

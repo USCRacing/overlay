@@ -1,10 +1,11 @@
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class InputHud(QWidget):
@@ -18,7 +19,7 @@ class InputHud(QWidget):
         self._history_seconds = 4.0
         self._steering_degrees_range = 450.0
         self._last_time = None
-        self._background_color = QColor("#090a0c")
+        self._background_color = QColor(T.INSTRUMENT_INPUT_BG)
         self._background_opacity = 0.78
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -133,27 +134,28 @@ class InputHud(QWidget):
 
     def _draw_background(self, painter, rect):
         radius = T.RADIUS_LG
-        shadow = QColor(0, 0, 0, 80)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shadow)
-        painter.drawRoundedRect(rect.adjusted(0, 3, 0, 3), radius, radius)
-
         base = QColor(self._background_color)
         base.setAlpha(int(255 * self._background_opacity))
-        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         top = QColor(42, 45, 50, base.alpha())
         bottom = QColor(base)
-        gradient.setColorAt(0.0, top)
-        gradient.setColorAt(0.45, base)
-        gradient.setColorAt(1.0, bottom.darker(135))
-
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(rect, radius, radius)
-
-        highlight = QColor(255, 255, 255, 34)
-        painter.setPen(QPen(highlight, 1.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=radius,
+            base_gradient=[
+                (0.0, top),
+                (0.45, base),
+                (1.0, bottom.darker(135)),
+            ],
+            gradient_orientation="vertical",
+            draw_background=False,
+            border_alpha=34,
+            border_inset=0.5,
+            shadow_color=QColor(0, 0, 0, 80),
+            shadow_offset_y=3,
+        )
 
     def _draw_graph(self, painter, rect):
         painter.save()
@@ -172,9 +174,9 @@ class InputHud(QWidget):
 
         if len(self._history) >= 2:
             now = self._history[-1][0]
-            self._draw_trace(painter, rect, now, 1, QColor("#3ecf8e"))
-            self._draw_trace(painter, rect, now, 2, QColor("#e74c4c"))
-            self._draw_trace(painter, rect, now, 3, QColor("#f6f7fb"), center=True)
+            self._draw_trace(painter, rect, now, 1, QColor(T.SUCCESS))
+            self._draw_trace(painter, rect, now, 2, QColor(T.ERROR))
+            self._draw_trace(painter, rect, now, 3, QColor(T.INSTRUMENT_BRIGHT_VALUE), center=True)
 
         painter.restore()
 
@@ -247,14 +249,14 @@ class InputHud(QWidget):
             painter,
             QRectF(throttle_x, bar_y, bar_w, bar_h),
             self._throttle,
-            QColor("#3ecf8e"),
+            QColor(T.SUCCESS),
             "T",
         )
         self._draw_vertical_bar(
             painter,
             QRectF(brake_x, bar_y, bar_w, bar_h),
             self._brake,
-            QColor("#e74c4c"),
+            QColor(T.ERROR),
             "B",
         )
         self._draw_steering_indicator(
@@ -293,7 +295,7 @@ class InputHud(QWidget):
 
         knob_x = center - self._steering * (rect.width() * 0.44)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#f6f7fb"))
+        painter.setBrush(QColor(T.INSTRUMENT_BRIGHT_VALUE))
         painter.drawEllipse(QPointF(knob_x, rect.center().y()), 4.2, 4.2)
 
     def _draw_wheel_anchor(self, painter, rect):

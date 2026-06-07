@@ -1,10 +1,11 @@
 import math
 
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QFontMetrics, QPainterPath
+from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QFontMetrics, QPainterPath
 from PyQt6.QtCore import Qt, QPointF, QRectF, QSize
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class TextOverlay(QWidget):
@@ -26,10 +27,11 @@ class TextOverlay(QWidget):
         self._history_seconds = 4.0
         self._history = []
         self._last_time = None
-        self._background_color = QColor("#000000")
+        self._background_color = QColor(T.INSTRUMENT_TEXT_BG)
         self._background_opacity = 1.0
         self._graph_size = (300, 100)
         self._compact_size = (220, 52)
+        self._font_cache = {}
         self.setFixedSize(300, 100)
 
     def sizeHint(self):
@@ -157,13 +159,22 @@ class TextOverlay(QWidget):
     def _formatted_text(self) -> str:
         if self._value is None:
             return "--"
+        numeric_value = self._safe_float(self._value)
+        if not math.isfinite(numeric_value):
+            return "--"
         try:
             return self._format.format(value=self._value)
-        except (ValueError, KeyError):
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return str(self._value)
 
     def _display_title(self):
         return self._title.strip() or self._channel_name or "Channel"
+
+    def _font(self, size, weight=QFont.Weight.Normal):
+        key = (int(size), weight)
+        if key not in self._font_cache:
+            self._font_cache[key] = T.font(*key)
+        return self._font_cache[key]
 
     def paintEvent(self, a0):
         painter = QPainter(self)
@@ -179,16 +190,17 @@ class TextOverlay(QWidget):
             self._draw_compact_layout(painter, rect.adjusted(10, 6, -10, -6))
 
     def _draw_background(self, painter, rect):
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-        border_alpha = max(0, int(50 * self._background_opacity))
-        painter.setBrush(QBrush(bg))
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(rect, T.RADIUS_MD, T.RADIUS_MD)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_MD,
+        )
 
     def _draw_compact_layout(self, painter, rect):
         gap = 10
-        value_font = T.font(self._font_size, QFont.Weight.DemiBold)
+        value_font = self._font(self._font_size, QFont.Weight.DemiBold)
         value_width = QFontMetrics(value_font).horizontalAdvance(self._formatted_text()) + 8
         value_width = min(max(34, value_width), max(34, rect.width() * 0.48))
         title_w = max(20, rect.width() - value_width - gap)
@@ -200,7 +212,7 @@ class TextOverlay(QWidget):
             rect.height(),
         )
 
-        painter.setFont(T.font(self._title_font_size, QFont.Weight.DemiBold))
+        painter.setFont(self._font(self._title_font_size, QFont.Weight.DemiBold))
         painter.setPen(QPen(self._text_color))
         painter.drawText(
             title_rect,
@@ -279,7 +291,7 @@ class TextOverlay(QWidget):
         minor_color = QColor(255, 255, 255, 32)
         label_color = QColor(T.TEXT_SECONDARY)
         label_color.setAlpha(150)
-        painter.setFont(T.font(7, QFont.Weight.DemiBold))
+        painter.setFont(self._font(7, QFont.Weight.DemiBold))
 
         value = first_value
         max_steps = 500
@@ -330,7 +342,7 @@ class TextOverlay(QWidget):
     def _draw_range_labels(self, painter, rect):
         label_color = QColor(T.TEXT_SECONDARY)
         label_color.setAlpha(165)
-        painter.setFont(T.font(7, QFont.Weight.DemiBold))
+        painter.setFont(self._font(7, QFont.Weight.DemiBold))
         painter.setPen(QPen(label_color))
         painter.drawText(
             rect.adjusted(3, 0, -3, 0),
@@ -360,7 +372,7 @@ class TextOverlay(QWidget):
             max(12, rect.height() - title_h),
         )
 
-        painter.setFont(T.font(self._title_font_size, QFont.Weight.DemiBold))
+        painter.setFont(self._font(self._title_font_size, QFont.Weight.DemiBold))
         painter.setPen(QPen(self._text_color))
         painter.drawText(
             title_rect,
@@ -368,7 +380,7 @@ class TextOverlay(QWidget):
             self._display_title(),
         )
 
-        painter.setFont(T.font(max(8, self._font_size), QFont.Weight.DemiBold))
+        painter.setFont(self._font(max(8, self._font_size), QFont.Weight.DemiBold))
         painter.setPen(QPen(self._text_color))
         painter.drawText(
             value_rect,
@@ -396,8 +408,8 @@ class TextOverlay(QWidget):
     def _fit_compact_width_to_text(self):
         if self._show_graph:
             return
-        title_font = T.font(self._title_font_size, QFont.Weight.DemiBold)
-        value_font = T.font(self._font_size, QFont.Weight.DemiBold)
+        title_font = self._font(self._title_font_size, QFont.Weight.DemiBold)
+        value_font = self._font(self._font_size, QFont.Weight.DemiBold)
         title_width = QFontMetrics(title_font).horizontalAdvance(self._display_title())
         value_width = QFontMetrics(value_font).horizontalAdvance(self._formatted_text())
         required_width = max(self._compact_size[0], title_width + value_width + 44)

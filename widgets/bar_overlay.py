@@ -8,11 +8,14 @@ Redesigned with a flat, minimal style:
 - Consistent with the RPM gauge visual language
 """
 
+import math
+
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont
 from PyQt6.QtCore import Qt, QRectF
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 
 
 class BarOverlay(QWidget):
@@ -31,14 +34,26 @@ class BarOverlay(QWidget):
         self._custom_size = False
         self._default_vertical_size = (60, 130)
         self._default_horizontal_size = (200, 52)
+        self._label_font = T.font(8, QFont.Weight.Medium)
+        self._value_font = T.font(9, QFont.Weight.DemiBold)
         self.setFixedSize(*self._default_vertical_size)
 
     # ---------------------------------------------------------------- Setters
     def set_value(self, value):
-        self._value = value if value is not None else 0.0
+        self._value = self._safe_float(value)
         self.update()
 
     def set_range(self, min_value, max_value):
+        min_value = self._safe_float(min_value)
+        max_value = self._safe_float(max_value)
+        if not math.isfinite(min_value):
+            min_value = 0.0
+        if not math.isfinite(max_value):
+            max_value = min_value + 1.0
+        if max_value < min_value:
+            min_value, max_value = max_value, min_value
+        elif max_value == min_value:
+            max_value = min_value + 1.0
         self._min_value = min_value
         self._max_value = max_value
         self.update()
@@ -83,6 +98,12 @@ class BarOverlay(QWidget):
 
     # ---------------------------------------------------------------- Internal
     def _normalized_value(self) -> float:
+        if not (
+            math.isfinite(self._value)
+            and math.isfinite(self._min_value)
+            and math.isfinite(self._max_value)
+        ):
+            return 0.0
         if self._max_value == self._min_value:
             return 0.0
         return max(
@@ -90,10 +111,19 @@ class BarOverlay(QWidget):
         )
 
     def _format_value(self) -> str:
+        if not math.isfinite(self._value):
+            return "--"
         try:
             return self._value_format.format(value=self._value)
-        except (ValueError, KeyError):
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return str(self._value)
+
+    @staticmethod
+    def _safe_float(value):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return math.nan
 
     # ---------------------------------------------------------------- Paint
     def paintEvent(self, a0):
@@ -102,16 +132,12 @@ class BarOverlay(QWidget):
 
         w, h = self.width(), self.height()
 
-        # Background card
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-        border_alpha = max(0, int(50 * self._background_opacity))
-        painter.setBrush(QBrush(bg))
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(
+        draw_overlay_card(
+            painter,
             self.rect().adjusted(1, 1, -1, -1),
-            T.RADIUS_MD,
-            T.RADIUS_MD,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_MD,
         )
 
         pad_x = 8
@@ -120,10 +146,7 @@ class BarOverlay(QWidget):
         # Label at top
         label_h = 0
         if self._label:
-            f_label = QFont(["Inter", "Helvetica Neue", "Arial"])
-            f_label.setPointSize(8)
-            f_label.setWeight(QFont.Weight.Medium)
-            painter.setFont(f_label)
+            painter.setFont(self._label_font)
             painter.setPen(QPen(QColor(T.TEXT_MUTED)))
             label_rect = QRectF(pad_x, pad_y, w - 2 * pad_x, 14)
             painter.drawText(
@@ -157,10 +180,7 @@ class BarOverlay(QWidget):
 
             # Value text centred in bar
             if self._show_value:
-                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
-                f_val.setPointSize(9)
-                f_val.setWeight(QFont.Weight.DemiBold)
-                painter.setFont(f_val)
+                painter.setFont(self._value_font)
                 painter.setPen(QPen(QColor(T.TEXT_PRIMARY)))
                 painter.drawText(
                     track_rect.toRect(),
@@ -190,10 +210,7 @@ class BarOverlay(QWidget):
 
             # Value
             if self._show_value:
-                f_val = QFont(["Inter", "Helvetica Neue", "Arial"])
-                f_val.setPointSize(9)
-                f_val.setWeight(QFont.Weight.DemiBold)
-                painter.setFont(f_val)
+                painter.setFont(self._value_font)
                 painter.setPen(QPen(QColor(T.TEXT_PRIMARY)))
                 painter.drawText(
                     track_rect.toRect(),

@@ -16,6 +16,8 @@ Visual design mirrors the Motorsport digital instrument cluster:
 Public API
 ----------
 set_rpm(value)          Animate needle to new RPM value.
+set_rpm_immediate(value, frame_time=None)
+                        Set RPM directly for deterministic export rendering.
 set_speed(value)        Update digital speed readout.
 set_max_rpm(value)      Configure RPM scale upper limit (default 15 000).
 set_background(color, opacity)  Standard overlay background interface.
@@ -45,6 +47,8 @@ from PyQt6.QtGui import (
     QPainterPath,
 )
 from PyQt6.QtWidgets import QWidget
+
+import utils.theme as T
 
 
 # ---------------------------------------------------------------------------
@@ -77,17 +81,17 @@ _RPM_SCALE_SPAN = _ARC_SPAN
 
 # ---------------------------------------------------------------------------
 # Shift-light ring
-#   Centred at 90° (top), symmetric around vertical axis.
-#   Arc from 160° → 20°  (140° total, clockwise).
+#   Centred at the top, symmetric around the vertical axis.
+#   Arc covers 140° total, clockwise.
 #   10 segments, 5 per side, meeting in the middle.
 # ---------------------------------------------------------------------------
-_SEG_RING_START = 160  # leftmost segment centre angle (Qt CCW)
 _SEG_RING_SPAN = -140  # clockwise sweep to rightmost
 _NUM_SEGMENTS = 10
 
 # Each slot occupies 140 / 10 = 14° ; segment body is 10°, gap 4°
 _SEG_SLOT_DEG = abs(_SEG_RING_SPAN) / _NUM_SEGMENTS  # 14°
 _SEG_BODY_DEG = _SEG_SLOT_DEG - 4.0  # 10°
+_SEG_RING_START = abs(_SEG_RING_SPAN) / 2.0 - _SEG_SLOT_DEG / 2.0  # leftmost centre
 
 # Segment roles (0 = leftmost, 9 = rightmost)
 #   0,1,2   left  outer  → yellow / unlit
@@ -106,18 +110,18 @@ _RPM_ORANGE = 8000  # orange pair lights up
 _RPM_FLASH = 10000  # centre pair turns red + starts flashing
 
 # Colors
-_C_SEG_OFF = QColor("#2C2C2C")
-_C_SEG_YELLOW = QColor("#F2D86B")
-_C_SEG_ORANGE = QColor("#FF9A3C")
-_C_SEG_RED = QColor("#E83030")
-_C_RPM_TICK = QColor("#EACB5C")
-_C_RPM_LABEL = QColor("#F5D76E")
-_C_NEEDLE_BASE = QColor("#FF8C3A")
-_C_HUB_OUTER = QColor("#3A3A3A")
-_C_HUB_INNER = QColor("#1A1A1A")
-_C_SPEED_NUM = QColor("#E6E6E6")
-_C_UNIT = QColor("#BFBFBF")
-_C_RPM_UNIT_LBL = QColor("#888888")
+_C_SEG_OFF = QColor(T.INSTRUMENT_SEGMENT_OFF)
+_C_SEG_YELLOW = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+_C_SEG_ORANGE = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+_C_SEG_RED = QColor(T.INSTRUMENT_SHIFT_RED)
+_C_RPM_TICK = QColor(T.INSTRUMENT_WARM_TICK)
+_C_RPM_LABEL = QColor(T.INSTRUMENT_WARM_LABEL)
+_C_NEEDLE_BASE = QColor(T.INSTRUMENT_NEEDLE_ORANGE)
+_C_HUB_OUTER = QColor(T.INSTRUMENT_HUB_OUTER)
+_C_HUB_INNER = QColor(T.INSTRUMENT_DIAL_MID)
+_C_SPEED_NUM = QColor(T.INSTRUMENT_PRIMARY_VALUE)
+_C_UNIT = QColor(T.INSTRUMENT_SECONDARY_LABEL)
+_C_RPM_UNIT_LBL = QColor(T.INSTRUMENT_MUTED_LABEL)
 
 # Font stack (no unavailable families that slow Qt down)
 _FONT_FAMILIES = ["Inter", "Helvetica Neue", "Arial"]
@@ -155,6 +159,8 @@ class GaugeOverlay(QWidget):
 
         self._bg_color = QColor(20, 20, 20)
         self._bg_opacity = 0.0
+        self._font_cache = {}
+        self._paint_resource_cache = {}
 
         # Flash state for redline segments
         self._flash_on = True
@@ -187,7 +193,7 @@ class GaugeOverlay(QWidget):
 
     # ---------------------------------------------------------------- Public API
     def set_rpm(self, value):
-        self._rpm = max(float(self._min_rpm), min(float(value), self._max_rpm))
+        self._rpm = self._clamp_rpm(value)
         target_angle = self._angle_for_rpm(self._rpm)
         self._animation.stop()
         self._animation.setStartValue(self._needle_angle)
@@ -201,6 +207,29 @@ class GaugeOverlay(QWidget):
         else:
             if self._flash_timer.isActive():
                 self._flash_timer.stop()
+            self._flash_on = True
+
+        self.update()
+
+    def set_rpm_immediate(self, value, frame_time=None):
+        self._rpm = self._clamp_rpm(value)
+        self._animation.stop()
+        self._needle_angle = self._angle_for_rpm(self._rpm)
+        if self._flash_timer.isActive():
+            self._flash_timer.stop()
+
+        if self._shift_lights_enabled and self._rpm >= self._shift_end_rpm:
+            if frame_time is None:
+                self._flash_on = True
+            else:
+                try:
+                    phase_time = float(frame_time)
+                except (TypeError, ValueError):
+                    phase_time = 0.0
+                if not math.isfinite(phase_time):
+                    phase_time = 0.0
+                self._flash_on = int(phase_time * 10) % 2 == 0
+        else:
             self._flash_on = True
 
         self.update()
@@ -281,6 +310,10 @@ class GaugeOverlay(QWidget):
     def hasHeightForWidth(self):
         return True
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._paint_resource_cache.clear()
+
     # ---------------------------------------------------------------- Geometry helpers
     def _geometry(self):
         w, h = self.width(), self.height()
@@ -294,6 +327,101 @@ class GaugeOverlay(QWidget):
         rpm_span = max(1.0, self._max_rpm - self._min_rpm)
         ratio = max(0.0, min(1.0, (rpm - self._min_rpm) / rpm_span))
         return _ARC_START + ratio * _ARC_SPAN
+
+    def _cached_font(self, point_size, weight):
+        key = (int(point_size), weight)
+        if key not in self._font_cache:
+            font = QFont(_FONT_FAMILIES)
+            font.setPointSize(key[0])
+            font.setWeight(weight)
+            self._font_cache[key] = font
+        return self._font_cache[key]
+
+    def _background_gradients(self, cx, cy, r):
+        key = ("background", round(cx, 2), round(cy, 2), round(r, 2), self._shift_lights_enabled)
+        if key not in self._paint_resource_cache:
+            outer_r = r if self._shift_lights_enabled else r * _SEG_INNER
+            dial_r = r * 0.84 if self._shift_lights_enabled else outer_r * 0.98
+
+            outer_grad = QRadialGradient(cx, cy, outer_r)
+            outer_grad.setColorAt(0.00, QColor(T.INSTRUMENT_GLASS_TOP))
+            outer_grad.setColorAt(0.82, QColor(T.INSTRUMENT_GLASS_MID))
+            outer_grad.setColorAt(0.92, QColor(T.INSTRUMENT_GLASS_DARK))
+            outer_grad.setColorAt(1.00, QColor(T.INSTRUMENT_GLASS_EDGE))
+
+            dial_grad = QRadialGradient(cx, cy - r * 0.1, dial_r * 0.6)
+            dial_grad.setColorAt(0.0, QColor(T.INSTRUMENT_DIAL_TOP))
+            dial_grad.setColorAt(0.5, QColor(T.INSTRUMENT_DIAL_MID))
+            dial_grad.setColorAt(1.0, QColor(T.INSTRUMENT_DIAL_DARK))
+
+            self._paint_resource_cache[key] = (outer_r, dial_r, outer_grad, dial_grad)
+        return self._paint_resource_cache[key]
+
+    def _vignette_gradient(self, cx, cy, r):
+        key = ("vignette", round(cx, 2), round(cy, 2), round(r, 2), self._shift_lights_enabled)
+        if key not in self._paint_resource_cache:
+            vig_r = r * 0.84 if self._shift_lights_enabled else r * _SEG_INNER
+            grad = QRadialGradient(cx, cy, vig_r)
+            grad.setColorAt(0.75, QColor(0, 0, 0, 0))
+            grad.setColorAt(1.00, QColor(0, 0, 0, 120))
+            self._paint_resource_cache[key] = (vig_r, grad)
+        return self._paint_resource_cache[key]
+
+    def _needle_resources(self, r):
+        key = ("needle", round(r, 2))
+        if key not in self._paint_resource_cache:
+            needle_len = r * _NEEDLE_LEN
+            base_hw = r * _NEEDLE_BASE_W
+
+            path = QPainterPath()
+            path.moveTo(needle_len, 0)
+            path.lineTo(base_hw * 0.3, -base_hw)
+            path.lineTo(-r * _HUB_FRAC * 0.6, -base_hw * 0.5)
+            path.lineTo(-r * _HUB_FRAC * 0.6, base_hw * 0.5)
+            path.lineTo(base_hw * 0.3, base_hw)
+            path.closeSubpath()
+
+            body_grad = QLinearGradient(0, -base_hw, 0, base_hw)
+            body_grad.setColorAt(0.00, QColor(T.INSTRUMENT_NEEDLE_LIGHT))
+            body_grad.setColorAt(0.35, _C_NEEDLE_BASE)
+            body_grad.setColorAt(0.65, _C_NEEDLE_BASE)
+            body_grad.setColorAt(1.00, QColor(T.INSTRUMENT_NEEDLE_DARK))
+
+            highlight_grad = QLinearGradient(0, 0, needle_len * 0.8, 0)
+            highlight_grad.setColorAt(0.0, QColor(255, 255, 255, 90))
+            highlight_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+
+            stripe = QPainterPath()
+            stripe.moveTo(needle_len * 0.05, -base_hw * 0.15)
+            stripe.lineTo(needle_len * 0.75, -base_hw * 0.50)
+            stripe.lineTo(needle_len * 0.75, -base_hw * 0.15)
+            stripe.lineTo(needle_len * 0.05, 0)
+            stripe.closeSubpath()
+
+            self._paint_resource_cache[key] = (path, body_grad, stripe, highlight_grad)
+        return self._paint_resource_cache[key]
+
+    def _hub_gradient(self, cx, cy, r, hub_r):
+        key = ("hub", round(cx, 2), round(cy, 2), round(r, 2))
+        if key not in self._paint_resource_cache:
+            grad = QRadialGradient(cx - hub_r * 0.3, cy - hub_r * 0.3, hub_r * 1.2)
+            grad.setColorAt(0.0, _C_HUB_OUTER)
+            grad.setColorAt(1.0, _C_HUB_INNER)
+            self._paint_resource_cache[key] = grad
+        return self._paint_resource_cache[key]
+
+    def _center_gradient(self, cx, cy, center_r):
+        key = ("center", round(cx, 2), round(cy, 2), round(center_r, 2))
+        if key not in self._paint_resource_cache:
+            grad = QRadialGradient(cx, cy, center_r)
+            grad.setColorAt(0.0, QColor(T.INSTRUMENT_GLASS_TOP))
+            grad.setColorAt(0.7, QColor(T.INSTRUMENT_GLASS_MID))
+            grad.setColorAt(1.0, QColor(T.INSTRUMENT_CENTER_DARK))
+            self._paint_resource_cache[key] = grad
+        return self._paint_resource_cache[key]
+
+    def _clamp_rpm(self, value):
+        return max(float(self._min_rpm), min(float(value), self._max_rpm))
 
     # ---------------------------------------------------------------- Paint
     def paintEvent(self, a0):
@@ -312,24 +440,14 @@ class GaugeOverlay(QWidget):
 
     # ---------------------------------------------------------------- Layer: background
     def _draw_background(self, painter: QPainter, cx, cy, r):
-        outer_r = r if self._shift_lights_enabled else r * _SEG_INNER
+        outer_r, dial_r, outer_grad, dial_grad = self._background_gradients(cx, cy, r)
 
         # Outer bezel
-        grad = QRadialGradient(cx, cy, outer_r)
-        grad.setColorAt(0.00, QColor("#1E1E1E"))
-        grad.setColorAt(0.82, QColor("#161616"))
-        grad.setColorAt(0.92, QColor("#0D0D0D"))
-        grad.setColorAt(1.00, QColor("#080808"))
-        painter.setBrush(QBrush(grad))
+        painter.setBrush(QBrush(outer_grad))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(cx - outer_r, cy - outer_r, outer_r * 2, outer_r * 2))
 
         # Inner dial surface
-        dial_r = r * 0.84 if self._shift_lights_enabled else outer_r * 0.98
-        dial_grad = QRadialGradient(cx, cy - r * 0.1, dial_r * 0.6)
-        dial_grad.setColorAt(0.0, QColor("#232323"))
-        dial_grad.setColorAt(0.5, QColor("#1A1A1A"))
-        dial_grad.setColorAt(1.0, QColor("#101010"))
         painter.setBrush(QBrush(dial_grad))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(cx - dial_r, cy - dial_r, dial_r * 2, dial_r * 2))
@@ -350,8 +468,7 @@ class GaugeOverlay(QWidget):
 
         for i in range(_NUM_SEGMENTS):
             # Centre angle of this segment (clockwise from _SEG_RING_START)
-            seg_centre_deg = _SEG_RING_START - i * _SEG_SLOT_DEG - _SEG_BODY_DEG / 2.0
-            seg_centre_deg = 68 - i * _SEG_SLOT_DEG - _SEG_BODY_DEG / 2.0
+            seg_centre_deg = _SEG_RING_START - i * _SEG_SLOT_DEG
 
             # Determine color based on segment role and current RPM
             if i in _SEG_RED_IDX:
@@ -404,6 +521,8 @@ class GaugeOverlay(QWidget):
         if not tick_values or tick_values[-1] != self._max_rpm:
             tick_values.append(self._max_rpm)
 
+        label_font_sz = max(7, int(r * 0.075))
+        label_font = self._cached_font(label_font_sz, QFont.Weight.Medium)
         for rpm_val in tick_values:
             frac = (rpm_val - self._min_rpm) / max(1, rpm_span)
             angle_deg = _RPM_SCALE_START + frac * _RPM_SCALE_SPAN
@@ -430,11 +549,7 @@ class GaugeOverlay(QWidget):
                 text = f"{label_value:g}" if self._label_divisor != 1 else str(rpm_val)
                 label_r = r * _LABEL_FRAC
                 lx, ly = _point_on_circle(cx, cy, label_r, angle_deg)
-                font_sz = max(7, int(r * 0.075))
-                f = QFont(_FONT_FAMILIES)
-                f.setPointSize(font_sz)
-                f.setWeight(QFont.Weight.Medium)
-                painter.setFont(f)
+                painter.setFont(label_font)
                 painter.setPen(QPen(_C_RPM_LABEL))
                 fm = painter.fontMetrics()
                 tw = fm.horizontalAdvance(text)
@@ -443,32 +558,14 @@ class GaugeOverlay(QWidget):
 
     # ---------------------------------------------------------------- Layer: vignette
     def _draw_vignette(self, painter: QPainter, cx, cy, r):
-        vig_r = r * 0.84 if self._shift_lights_enabled else r * _SEG_INNER
-        grad = QRadialGradient(cx, cy, vig_r)
-        grad.setColorAt(0.75, QColor(0, 0, 0, 0))
-        grad.setColorAt(1.00, QColor(0, 0, 0, 120))
+        vig_r, grad = self._vignette_gradient(cx, cy, r)
         painter.setBrush(QBrush(grad))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(cx - vig_r, cy - vig_r, vig_r * 2, vig_r * 2))
 
     # ---------------------------------------------------------------- Layer: needle
     def _draw_needle(self, painter: QPainter, cx, cy, r):
-        needle_len = r * _NEEDLE_LEN
-        base_hw = r * _NEEDLE_BASE_W
-
-        path = QPainterPath()
-        path.moveTo(needle_len, 0)
-        path.lineTo(base_hw * 0.3, -base_hw)
-        path.lineTo(-r * _HUB_FRAC * 0.6, -base_hw * 0.5)
-        path.lineTo(-r * _HUB_FRAC * 0.6, base_hw * 0.5)
-        path.lineTo(base_hw * 0.3, base_hw)
-        path.closeSubpath()
-
-        grad = QLinearGradient(0, -base_hw, 0, base_hw)
-        grad.setColorAt(0.00, QColor("#FF9F50"))
-        grad.setColorAt(0.35, _C_NEEDLE_BASE)
-        grad.setColorAt(0.65, _C_NEEDLE_BASE)
-        grad.setColorAt(1.00, QColor("#CC5010"))
+        path, grad, stripe, highlight = self._needle_resources(r)
 
         painter.save()
         painter.translate(cx, cy)
@@ -488,27 +585,16 @@ class GaugeOverlay(QWidget):
         painter.drawPath(path)
 
         # Highlight strip
-        hl = QLinearGradient(0, 0, needle_len * 0.8, 0)
-        hl.setColorAt(0.0, QColor(255, 255, 255, 90))
-        hl.setColorAt(1.0, QColor(255, 255, 255, 0))
-        stripe = QPainterPath()
-        stripe.moveTo(needle_len * 0.05, -base_hw * 0.15)
-        stripe.lineTo(needle_len * 0.75, -base_hw * 0.50)
-        stripe.lineTo(needle_len * 0.75, -base_hw * 0.15)
-        stripe.lineTo(needle_len * 0.05, 0)
-        stripe.closeSubpath()
-        painter.setBrush(QBrush(hl))
+        painter.setBrush(QBrush(highlight))
         painter.drawPath(stripe)
 
         painter.restore()
 
         # Hub
         hub_r = r * _HUB_FRAC
-        hub_grad = QRadialGradient(cx - hub_r * 0.3, cy - hub_r * 0.3, hub_r * 1.2)
-        hub_grad.setColorAt(0.0, _C_HUB_OUTER)
-        hub_grad.setColorAt(1.0, _C_HUB_INNER)
+        hub_grad = self._hub_gradient(cx, cy, r, hub_r)
         painter.setBrush(QBrush(hub_grad))
-        painter.setPen(QPen(QColor("#555555"), max(0.5, r * 0.006)))
+        painter.setPen(QPen(QColor(T.INSTRUMENT_HUB_BORDER), max(0.5, r * 0.006)))
         painter.drawEllipse(QRectF(cx - hub_r, cy - hub_r, hub_r * 2, hub_r * 2))
 
         dot_r = hub_r * 0.30
@@ -528,10 +614,7 @@ class GaugeOverlay(QWidget):
         center_r = r * _CENTER_FRAC
 
         # Background circle
-        inner_grad = QRadialGradient(cx, cy, center_r)
-        inner_grad.setColorAt(0.0, QColor("#1E1E1E"))
-        inner_grad.setColorAt(0.7, QColor("#161616"))
-        inner_grad.setColorAt(1.0, QColor("#0E0E0E"))
+        inner_grad = self._center_gradient(cx, cy, center_r)
         painter.setBrush(QBrush(inner_grad))
         painter.setPen(QPen(QColor(255, 255, 255, 18), max(0.5, r * 0.005)))
         painter.drawEllipse(QRectF(cx - center_r, cy - center_r, center_r * 2, center_r * 2))
@@ -539,9 +622,7 @@ class GaugeOverlay(QWidget):
         # --- Speed number ---
         speed_str = str(self._speed)
         font_sz = max(10, int(r * 0.28))
-        f_spd = QFont(_FONT_FAMILIES)
-        f_spd.setPointSize(font_sz)
-        f_spd.setWeight(QFont.Weight.Bold)
+        f_spd = self._cached_font(font_sz, QFont.Weight.Bold)
         painter.setFont(f_spd)
         painter.setPen(QPen(_C_SPEED_NUM))
 
@@ -551,9 +632,7 @@ class GaugeOverlay(QWidget):
         unit_font_sz = max(6, int(r * 0.085))
 
         # Measure unit line height for vertical centring of the block
-        f_unit = QFont(_FONT_FAMILIES)
-        f_unit.setPointSize(unit_font_sz)
-        f_unit.setWeight(QFont.Weight.Normal)
+        f_unit = self._cached_font(unit_font_sz, QFont.Weight.Normal)
 
         # Temporarily set unit font to measure
         painter.setFont(f_unit)
@@ -579,9 +658,7 @@ class GaugeOverlay(QWidget):
 
         # --- "RPM × 100" label at bottom of the inner circle ---
         rpm_lbl_sz = max(5, int(r * 0.065))
-        f_rpm_lbl = QFont(_FONT_FAMILIES)
-        f_rpm_lbl.setPointSize(rpm_lbl_sz)
-        f_rpm_lbl.setWeight(QFont.Weight.Normal)
+        f_rpm_lbl = self._cached_font(rpm_lbl_sz, QFont.Weight.Normal)
         painter.setFont(f_rpm_lbl)
         painter.setPen(QPen(_C_RPM_UNIT_LBL))
         rpm_lbl_text = self._rpm_label_text

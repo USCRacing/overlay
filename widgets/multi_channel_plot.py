@@ -2,13 +2,20 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QElapsedTimer
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 
-from .channel_plot import ChannelPlot
+from .channel_plot import ChannelPlot, visible_finite_min_max
 import utils.theme as T
 
 
 DEFAULT_VIEW_SECONDS = 60.0
 MIN_VIEW_SECONDS = 1.0
 WHEEL_ZOOM_FACTOR = 0.85
+NUDGE_RAMP_SECONDS = (
+    (3.0, 10.0),
+    (2.0, 5.0),
+    (1.0, 2.0),
+    (0.0, 1.0),
+)
+FINE_NUDGE_STEP_SECONDS = 0.1
 
 
 class MultiChannelPlot(QWidget):
@@ -90,7 +97,14 @@ class MultiChannelPlot(QWidget):
 
         plot.set_selection_enabled(True, interactive=(plot == self._master_plot))
         self._apply_view_window()
-        plot.set_selection_window(self._window_start, self._window_end, emit=False)
+        if plot == self._master_plot:
+            self._window_start, self._window_end = plot.set_selection_window(
+                self._window_start,
+                self._window_end,
+                emit=False,
+            )
+        else:
+            plot.set_selection_window(self._window_start, self._window_end, emit=False)
         plot.set_current_time(self._current_time)
 
         self._update_y_ranges()
@@ -148,12 +162,30 @@ class MultiChannelPlot(QWidget):
         return self._window_start, self._window_end
 
     def set_selection_window(self, start, end, emit=False):
-        self._window_start = start
-        self._window_end = end
-        for plot in self._channel_plots.values():
-            plot.set_selection_window(start, end, emit=False)
+        actual_start = start
+        actual_end = end
+        if self._master_plot is not None:
+            actual_start, actual_end = self._master_plot.set_selection_window(
+                start,
+                end,
+                emit=False,
+            )
+            for plot in self._channel_plots.values():
+                if plot != self._master_plot:
+                    plot.set_selection_window(actual_start, actual_end, emit=False)
+        else:
+            for plot in self._channel_plots.values():
+                actual_start, actual_end = plot.set_selection_window(
+                    actual_start,
+                    actual_end,
+                    emit=False,
+                )
+
+        self._window_start = actual_start
+        self._window_end = actual_end
         if emit:
-            self.selection_window_moved.emit(start, end)
+            self.selection_window_moved.emit(actual_start, actual_end)
+        return actual_start, actual_end
 
     def get_channel_names(self):
         return list(self._channel_plots.keys())
@@ -191,22 +223,13 @@ class MultiChannelPlot(QWidget):
             if hasattr(plot, "_time_array"):
                 time_array = plot._time_array
 
-            if data is not None and len(data) > 0:
-                if time_array is not None:
-                    mask = (time_array >= self._view_start) & (time_array <= self._view_end)
-                    if np.any(mask):
-                        visible_data = data[mask]
-                        finite_mask = np.isfinite(visible_data)
-                        if np.any(finite_mask):
-                            finite_data = visible_data[finite_mask]
-                            y_min = float(np.min(finite_data))
-                            y_max = float(np.max(finite_data))
-                            if not (np.isfinite(y_min) and np.isfinite(y_max)):
-                                continue
-                            if max(abs(y_min), abs(y_max)) > 1e30:
-                                continue
-                            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-                            plot.set_y_range(y_min - margin, y_max + margin)
+            y_bounds = visible_finite_min_max(data, time_array, self._view_start, self._view_end)
+            if y_bounds is None:
+                continue
+
+            y_min, y_max = y_bounds
+            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
+            plot.set_y_range(y_min - margin, y_max + margin)
 
     def _on_time_clicked(self, time):
         self.time_clicked.emit(time)
@@ -219,13 +242,20 @@ class MultiChannelPlot(QWidget):
                 plot.set_selection_window(start_time, end_time, emit=False)
         self.selection_window_moved.emit(start_time, end_time)
 
-    def _apply_nudge(self, direction, shift_mode, force_large=False):
+    @staticmethod
+    def _nudge_step_for_elapsed(elapsed_seconds, shift_mode):
+        if shift_mode:
+            return FINE_NUDGE_STEP_SECONDS
+        for threshold, step in NUDGE_RAMP_SECONDS:
+            if elapsed_seconds >= threshold:
+                return step
+        return 1.0
+
+    def _apply_nudge(self, direction, shift_mode, step=None):
         if self._window_end <= self._window_start:
             return
-        if shift_mode:
-            step = 0.1
-        else:
-            step = 10.0 if force_large else 1.0
+        if step is None:
+            step = self._nudge_step_for_elapsed(0.0, shift_mode)
         delta = step * direction
         start = self._window_start + delta
         end = self._window_end + delta
@@ -318,9 +348,9 @@ class MultiChannelPlot(QWidget):
         if self._nudge_key is None:
             return
         elapsed = self._nudge_elapsed.elapsed() / 1000.0
-        force_large = (not self._nudge_shift) and elapsed >= 3.0
         direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
-        self._apply_nudge(direction, self._nudge_shift, force_large=force_large)
+        step = self._nudge_step_for_elapsed(elapsed, self._nudge_shift)
+        self._apply_nudge(direction, self._nudge_shift, step=step)
 
     def keyPressEvent(self, a0):
         if a0.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -329,7 +359,8 @@ class MultiChannelPlot(QWidget):
                 self._nudge_shift = bool(a0.modifiers() & Qt.KeyboardModifier.ShiftModifier)
                 self._nudge_elapsed.start()
                 direction = -1 if self._nudge_key == Qt.Key.Key_Left else 1
-                self._apply_nudge(direction, self._nudge_shift, force_large=False)
+                step = self._nudge_step_for_elapsed(0.0, self._nudge_shift)
+                self._apply_nudge(direction, self._nudge_shift, step=step)
                 self._nudge_timer.start()
                 a0.accept()
                 return

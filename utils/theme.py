@@ -35,6 +35,7 @@ TEXT_PRIMARY = "#f0f2f5"
 TEXT_SECONDARY = "#8b909e"
 TEXT_MUTED = "#555b6a"
 TEXT_DISABLED = "#3d4150"
+TEXT_ON_ACCENT = "#ffffff"
 
 # Accent — orange (primary interactive)
 ACCENT = "#ff6b35"
@@ -47,6 +48,7 @@ DATA_CYAN_DIM = "#0d3d47"
 
 # Status
 SUCCESS = "#3ecf8e"
+SUCCESS_HOVER = "#4edfac"
 WARNING = "#f5a623"
 ERROR = "#e74c4c"
 INFO = "#29b6d4"
@@ -76,6 +78,39 @@ RPM_ZONE_SAFE = "#3ecf8e"
 RPM_ZONE_MID = "#f5a623"
 RPM_ZONE_HIGH = "#ff6b35"
 RPM_ZONE_LIMIT = "#e74c4c"
+
+# Instrument overlay palette — motorsport glass/dial rendering from design.md
+INSTRUMENT_GLASS_EDGE = "#080808"
+INSTRUMENT_GLASS_DARK = "#0d0d0d"
+INSTRUMENT_GLASS_MID = "#161616"
+INSTRUMENT_GLASS_TOP = "#1e1e1e"
+INSTRUMENT_DIAL_DARK = "#101010"
+INSTRUMENT_CENTER_DARK = "#0e0e0e"
+INSTRUMENT_DIAL_BASE = "#141414"
+INSTRUMENT_DIAL_MID = "#1a1a1a"
+INSTRUMENT_DIAL_TOP = "#232323"
+INSTRUMENT_DIAL_HIGHLIGHT = "#242424"
+INSTRUMENT_PRIMARY_VALUE = "#e6e6e6"
+INSTRUMENT_BRIGHT_VALUE = "#f6f7fb"
+INSTRUMENT_SECONDARY_LABEL = "#bfbfbf"
+INSTRUMENT_MUTED_LABEL = "#888888"
+INSTRUMENT_WARM_TICK = "#eacb5c"
+INSTRUMENT_WARM_LABEL = "#f5d76e"
+INSTRUMENT_SHIFT_YELLOW = "#f2d86b"
+INSTRUMENT_SHIFT_ORANGE = "#ff9a3c"
+INSTRUMENT_SHIFT_RED = "#e83030"
+INSTRUMENT_NEEDLE_ORANGE = "#ff8c3a"
+INSTRUMENT_NEEDLE_LIGHT = "#ff9f50"
+INSTRUMENT_NEEDLE_DARK = "#cc5010"
+INSTRUMENT_SEGMENT_OFF = "#2c2c2c"
+INSTRUMENT_HUB_OUTER = "#3a3a3a"
+INSTRUMENT_HUB_BORDER = "#555555"
+INSTRUMENT_BAR_DEFAULT = "#2ecc71"
+INSTRUMENT_INPUT_BG = "#090a0c"
+INSTRUMENT_TEXT_BG = "#000000"
+INSTRUMENT_SPEED_BADGE_BG = "#f5f6f7"
+INSTRUMENT_SPEED_BADGE_TEXT = "#202124"
+INSTRUMENT_SPEED_BADGE_LABEL = "#5f6368"
 
 # ---------------------------------------------------------------------------
 # Spacing / geometry tokens
@@ -241,7 +276,7 @@ QPushButton:disabled {{
 QPushButton[accent="true"] {{
     background-color: {ACCENT};
     border-color: {ACCENT};
-    color: #ffffff;
+    color: {TEXT_ON_ACCENT};
     font-weight: 600;
 }}
 QPushButton[accent="true"]:hover {{
@@ -278,13 +313,13 @@ QPushButton[toolbar="true"]:disabled {{
 QPushButton[toolbar="true"][accent="true"] {{
     background-color: {ACCENT};
     border-color: {ACCENT};
-    color: #ffffff;
+    color: {TEXT_ON_ACCENT};
     font-weight: 600;
 }}
 QPushButton[toolbar="true"][accent="true"]:hover {{
     background-color: {ACCENT_HOVER};
     border-color: {ACCENT_HOVER};
-    color: #ffffff;
+    color: {TEXT_ON_ACCENT};
 }}
 
 /* -------- Icon-only toolbar buttons -------- */

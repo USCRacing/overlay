@@ -1,7 +1,7 @@
-import ast
 import copy
 import math
 import os
+import shutil
 import tempfile
 
 from PyQt6.QtWidgets import (
@@ -29,6 +29,11 @@ from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
 from utils.derived_channel import FormulaError, evaluate_formula_samples
+from utils.overlay_validation import (
+    apply_gg_transform,
+    validate_gg_transform,
+    validate_value_format,
+)
 from utils.overlay_setup_config import (
     OverlaySetupError,
     color_from_hex,
@@ -99,87 +104,6 @@ CHANNEL_PATTERNS = {
     "GPS_Lat": ["gps latitude", "gps lat", "latitude"],
     "GPS_Lon": ["gps longitude", "gps lon", "longitude"],
 }
-
-_SAFE_GG_FUNCTIONS = {
-    "abs": abs,
-    "min": min,
-    "max": max,
-    "round": round,
-    "sin": math.sin,
-    "cos": math.cos,
-    "tan": math.tan,
-    "asin": math.asin,
-    "acos": math.acos,
-    "atan": math.atan,
-    "atan2": math.atan2,
-    "sqrt": math.sqrt,
-    "pow": pow,
-    "log": math.log,
-    "log10": math.log10,
-    "exp": math.exp,
-    "floor": math.floor,
-    "ceil": math.ceil,
-    "radians": math.radians,
-    "degrees": math.degrees,
-}
-_SAFE_GG_CONSTANTS = {
-    "pi": math.pi,
-    "e": math.e,
-}
-_SAFE_GG_AST_NODES = (
-    ast.Expression,
-    ast.BinOp,
-    ast.UnaryOp,
-    ast.Call,
-    ast.Name,
-    ast.Load,
-    ast.Constant,
-    ast.Add,
-    ast.Sub,
-    ast.Mult,
-    ast.Div,
-    ast.FloorDiv,
-    ast.Mod,
-    ast.Pow,
-    ast.USub,
-    ast.UAdd,
-)
-
-
-def _apply_gg_transform(value, expression):
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return 0.0
-    if not math.isfinite(value):
-        return 0.0
-
-    expression = (expression or "x").strip() or "x"
-    try:
-        tree = ast.parse(expression, mode="eval")
-        for node in ast.walk(tree):
-            if not isinstance(node, _SAFE_GG_AST_NODES):
-                raise ValueError
-            if isinstance(node, ast.Name):
-                allowed_names = {"x", *_SAFE_GG_FUNCTIONS, *_SAFE_GG_CONSTANTS}
-                if node.id not in allowed_names:
-                    raise ValueError
-            if isinstance(node, ast.Call):
-                if not isinstance(node.func, ast.Name):
-                    raise ValueError
-                if node.func.id not in _SAFE_GG_FUNCTIONS:
-                    raise ValueError
-        result = eval(
-            compile(tree, "<gg-transform>", "eval"),
-            {"__builtins__": {}},
-            {"x": value, **_SAFE_GG_FUNCTIONS, **_SAFE_GG_CONSTANTS},
-        )
-        result = float(result)
-    except Exception:
-        return value
-
-    return result if math.isfinite(result) else value
-
 
 class OverlayAdapter:
     def __init__(
@@ -567,7 +491,7 @@ class OverlayAdapter:
             )
 
     def set_text_format(self, fmt):
-        self._overlay.text_format = fmt if fmt else "{value}"
+        self._overlay.text_format = validate_value_format(fmt)
         if hasattr(self._overlay.widget, "set_format"):
             self._overlay.widget.set_format(self._overlay.text_format)
 
@@ -704,7 +628,7 @@ class OverlayAdapter:
             self._overlay.widget.set_show_value(show)
 
     def set_bar_value_format(self, fmt):
-        self._overlay.bar_value_format = fmt if fmt else "{value}"
+        self._overlay.bar_value_format = validate_value_format(fmt)
         if hasattr(self._overlay.widget, "set_value_format"):
             self._overlay.widget.set_value_format(self._overlay.bar_value_format)
 
@@ -761,8 +685,10 @@ class OverlayAdapter:
             )
 
     def set_gg_transforms(self, x_transform, y_transform):
-        self._overlay.gg_x_transform = x_transform.strip() if x_transform else "x"
-        self._overlay.gg_y_transform = y_transform.strip() if y_transform else "x"
+        validated_x = validate_gg_transform(x_transform)
+        validated_y = validate_gg_transform(y_transform)
+        self._overlay.gg_x_transform = validated_x
+        self._overlay.gg_y_transform = validated_y
 
     def set_gps_window(self, before_seconds, after_seconds):
         self._overlay.gps_window_before = float(before_seconds)
@@ -916,6 +842,7 @@ class MainWindow(QMainWindow):
         self._overlays = {}
         self._overlay_order = []
         self._overlay_type_counters = {}
+        self._startup_setup_warning = None
         self._default_setup = self._load_default_overlay_setup()
         self._setup_asset_dir = tempfile.mkdtemp(prefix="telemetry_overlay_assets_")
         self._global_overlay_bg_color = QColor(235, 235, 235)
@@ -929,6 +856,8 @@ class MainWindow(QMainWindow):
         self._export_cancelled = False
         self._exporting = False
         self._setup_ui()
+        if self._startup_setup_warning:
+            QMessageBox.warning(self, "Overlay Setup", self._startup_setup_warning)
         if config:
             self.setMinimumSize(config.WINDOW_MIN_WIDTH, config.WINDOW_MIN_HEIGHT)
         else:
@@ -938,7 +867,7 @@ class MainWindow(QMainWindow):
         try:
             return load_default_setup()
         except OverlaySetupError as exc:
-            QMessageBox.warning(self, "Overlay Setup", str(exc))
+            self._startup_setup_warning = str(exc)
             return {
                 "schema_version": 1,
                 "overlay_defaults": {},
@@ -946,6 +875,12 @@ class MainWindow(QMainWindow):
                 "overlays": [],
                 "assets": {},
             }
+
+    def closeEvent(self, event):
+        if self._setup_asset_dir:
+            shutil.rmtree(self._setup_asset_dir, ignore_errors=True)
+            self._setup_asset_dir = None
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------
     # Helpers for building consistent section cards
@@ -998,7 +933,7 @@ class MainWindow(QMainWindow):
         button.setProperty("toolbar", True)
         if accent:
             button.setProperty("accent", True)
-        icon = self._icon(icon_name, "#ffffff" if accent else None) if icon_name else None
+        icon = self._icon(icon_name, T.TEXT_ON_ACCENT if accent else None) if icon_name else None
         if icon:
             button.setIcon(icon)
         return button
@@ -1350,7 +1285,7 @@ class MainWindow(QMainWindow):
             f"QPushButton {{ background-color: {T.ACCENT_MUTED}; border: 1px solid {T.ACCENT};"
             f" color: {T.ACCENT}; border-radius: {T.RADIUS_SM}px; padding: 4px 12px;"
             f" font-weight: 600; }}"
-            f"QPushButton:hover {{ background-color: {T.ACCENT}; color: #fff; }}"
+            f"QPushButton:hover {{ background-color: {T.ACCENT}; color: {T.TEXT_ON_ACCENT}; }}"
         )
         self._edit_save_button.clicked.connect(self._save_overlay_edit)
         edit_header_layout.addWidget(self._edit_save_button)
@@ -1665,14 +1600,14 @@ class MainWindow(QMainWindow):
             overlay.input_hud_brake_channel = default_channel_y_key
             overlay.input_hud_steering_channel = "Steering"
             overlay.background_override = True
-            overlay.background_color = QColor("#090a0c")
+            overlay.background_color = QColor(T.INSTRUMENT_INPUT_BG)
             overlay.background_opacity = 0.78
             widget.set_history_seconds(overlay.input_hud_history_seconds)
             widget.set_steering_degrees_range(overlay.input_hud_steering_degrees_range)
 
         if overlay_type == "text":
             overlay.background_override = True
-            overlay.background_color = QColor("#000000")
+            overlay.background_color = QColor(T.INSTRUMENT_TEXT_BG)
             overlay.background_opacity = 1.0
             widget.set_title(overlay.text_title)
             widget.set_channel_name(overlay.channel or "")
@@ -1705,7 +1640,7 @@ class MainWindow(QMainWindow):
 
         if overlay_type == "gps":
             overlay.background_override = True
-            overlay.background_color = QColor("#141414")
+            overlay.background_color = QColor(T.INSTRUMENT_DIAL_BASE)
             overlay.background_opacity = 0.9
             widget.set_time_window_bounds(overlay.gps_window_before, overlay.gps_window_after)
             widget.set_arrow_size(overlay.gps_arrow_size)
@@ -1893,6 +1828,21 @@ class MainWindow(QMainWindow):
         if self._selection_end <= 0 or self._selection_end <= self._selection_start:
             self._set_selection(0.0, duration, source="video")
 
+    def _reset_selection_state(self, reseed_from_video=False):
+        self._selection_start = 0.0
+        self._selection_end = 0.0
+        self._video_player.set_selection(0.0, 0.0)
+
+        if reseed_from_video:
+            duration = self._video_player.duration
+            if duration > 0:
+                self._set_selection(0.0, duration, source="reload")
+
+    def _reset_sync_and_selection(self, reseed_from_video=False):
+        self._sync_offset = 0.0
+        self._reset_selection_state(reseed_from_video=reseed_from_video)
+        self._update_sync_label()
+
     def _on_video_selection_changed(self, start, end):
         self._set_selection(start, end, source="video")
 
@@ -2056,11 +2006,16 @@ class MainWindow(QMainWindow):
         self._map_channels()
         return invalid_names, warnings
 
-    def _disable_invalid_overlay_references(self, invalid_math):
+    def _disable_invalid_overlay_references(self, invalid_math, restore_previously_invalid=False):
         warnings = []
         for overlay in self._overlays.values():
             missing = self._missing_overlay_channels(overlay, invalid_math)
+            was_invalid = bool(getattr(overlay, "validation_error", ""))
             if not missing:
+                overlay.validation_error = ""
+                if restore_previously_invalid and was_invalid:
+                    overlay.enabled = True
+                    overlay.widget.setVisible(True)
                 continue
             overlay.enabled = False
             overlay.widget.setVisible(False)
@@ -2165,7 +2120,7 @@ class MainWindow(QMainWindow):
 
         return sorted(set(timestamp for timestamp in times if math.isfinite(timestamp)))
 
-    def _update_overlays_at_time(self, time, for_export=False):
+    def _update_overlays_at_time(self, time, for_export=False, frame_time=None):
         if self._telemetry_data is None:
             return
 
@@ -2182,12 +2137,8 @@ class MainWindow(QMainWindow):
                 value = values.get(channel) if channel else None
                 if value is not None:
                     if for_export:
-                        if hasattr(overlay.widget, "_animation"):
-                            overlay.widget._animation.stop()
-                        overlay.widget._rpm = float(value)
-                        overlay.widget._needle_angle = overlay.widget._angle_for_rpm(float(value))
+                        overlay.widget.set_rpm_immediate(value, frame_time=frame_time)
                         overlay.widget.set_speed(value)
-                        overlay.widget.update()
                     else:
                         overlay.widget.set_rpm(value)
                         overlay.widget.set_speed(value)
@@ -2211,16 +2162,16 @@ class MainWindow(QMainWindow):
                         samples.append(
                             (
                                 sample_time,
-                                _apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
-                                _apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
+                                apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
+                                apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
                             )
                         )
                     overlay.widget.set_history_window(time, samples)
                 else:
                     lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
                     lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
-                    lon_g = _apply_gg_transform(lon_g, overlay.gg_x_transform)
-                    lat_g = _apply_gg_transform(lat_g, overlay.gg_y_transform)
+                    lon_g = apply_gg_transform(lon_g, overlay.gg_x_transform)
+                    lat_g = apply_gg_transform(lat_g, overlay.gg_y_transform)
                     overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
 
             elif overlay.type == "bar":
@@ -2413,6 +2364,20 @@ class MainWindow(QMainWindow):
             self._video_player.play()
         self._resume_after_drag = False
 
+    def _reset_telemetry_state(self):
+        self._telemetry_data = None
+        self._channel_map = {}
+        self._all_channel_names = []
+        self._multi_plot.clear_all()
+        self._populate_channel_checkboxes([])
+        self._settings_panel.set_channels([])
+        self._math_channel_button.setEnabled(False)
+        self._math_channel_button.setToolTip(
+            "Parse telemetry data before creating math channels."
+        )
+        self._update_info_panel()
+        self._update_status()
+
     def load_ld_file(self, file_path=None):
         if file_path is None:
             file_path, _ = QFileDialog.getOpenFileName(
@@ -2432,6 +2397,7 @@ class MainWindow(QMainWindow):
             )
         if file_path:
             self._video_path = file_path
+            self._reset_selection_state()
             self._video_player.load_video(file_path)
             self._update_status()
 
@@ -2441,19 +2407,60 @@ class MainWindow(QMainWindow):
 
         from models.telemetry_data import TelemetryData
 
-        self._telemetry_data = TelemetryData()
-        self._telemetry_data.load_from_ld(self._ld_path)
+        telemetry_data = TelemetryData()
+        try:
+            telemetry_data.load_from_ld(self._ld_path)
+        except Exception as exc:
+            self._reset_telemetry_state()
+            QMessageBox.warning(
+                self,
+                "Telemetry Parse Failed",
+                "Could not parse the selected telemetry file.\n\n"
+                f"File: {os.path.basename(self._ld_path)}\n"
+                f"Error: {exc}\n\n"
+                "Check that the .ld file is complete, uncorrupted, and in a supported "
+                "MoTeC LD format, then try parsing again.",
+            )
+            return
+
+        self._telemetry_data = telemetry_data
 
         self._multi_plot.clear_all()
+        self._reset_sync_and_selection(reseed_from_video=True)
         self._map_channels()
         self._setup_gps_track()
+        warnings = self._disable_invalid_overlay_references(
+            set(),
+            restore_previously_invalid=True,
+        )
         self._populate_channel_checkboxes(self._telemetry_data.get_channel_names())
         self._update_info_panel()
         self._settings_panel.set_channels(self._telemetry_data.get_channel_names())
         self._math_channel_button.setEnabled(True)
         self._math_channel_button.setToolTip("Create a derived channel from telemetry math.")
+        self._refresh_overlay_list()
+        self._video_player.refresh_overlay_visibility()
         self._update_plot_selection()
         self._update_status()
+        self._update_overlays_at_time(self._video_player.current_time + self._sync_offset)
+        if warnings:
+            self.statusBar().showMessage(" ".join(warnings), 6000)
+
+        skipped_channels = self._telemetry_data.skipped_channels
+        if skipped_channels:
+            preview = "\n".join(
+                f"- {name}: {reason}" for name, reason in skipped_channels[:8]
+            )
+            extra = ""
+            if len(skipped_channels) > 8:
+                extra = f"\n- ...and {len(skipped_channels) - 8} more"
+            QMessageBox.warning(
+                self,
+                "Telemetry Channels Skipped",
+                "Telemetry loaded, but some channels could not be read and were skipped.\n\n"
+                f"{preview}{extra}\n\n"
+                "The file may be partially truncated or contain unsupported channel types.",
+            )
 
     def open_derived_channel_dialog(self):
         if self._telemetry_data is None:
@@ -2714,11 +2721,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Export", "Load a video file before exporting.")
             return
 
-        start_time = self._selection_start
-        end_time = self._selection_end
-        if end_time <= start_time:
-            end_time = self._video_player.duration
-            start_time = 0.0
+        start_time, end_time = self._normalized_export_range(
+            self._selection_start,
+            self._selection_end,
+            self._video_player.duration,
+        )
+        if (start_time, end_time) != (self._selection_start, self._selection_end):
             self._set_selection(start_time, end_time, source="video")
 
         dialog = ExportDialog(self)
@@ -2834,6 +2842,20 @@ class MainWindow(QMainWindow):
         dialog.export_requested.connect(start_export)
         dialog.cancel_requested.connect(cancel_export)
         dialog.exec()
+
+    @staticmethod
+    def _normalized_export_range(start_time, end_time, video_duration):
+        duration = max(0.0, float(video_duration or 0.0))
+        start_time = max(0.0, float(start_time or 0.0))
+        end_time = max(start_time, float(end_time or 0.0))
+
+        if duration > 0:
+            start_time = min(start_time, duration)
+            end_time = min(end_time, duration)
+            if end_time <= start_time:
+                return 0.0, duration
+
+        return start_time, end_time
 
     def _delete_export_temp_file(self, path):
         try:

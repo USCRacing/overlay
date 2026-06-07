@@ -14,17 +14,18 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QWidget
 
 import utils.theme as T
+from widgets._paint_utils import draw_overlay_card
 from parsers.gps_parser import gps_to_xy
 
 
 _C_TRACK_MUTED = QColor(255, 255, 255, 72)
-_C_TRACK_GLOW = QColor("#F2D86B")
-_C_TRACK_HOT = QColor("#FF9A3C")
-_C_CAR = QColor("#E83030")
-_C_LABEL = QColor("#BFBFBF")
-_C_DIAL_EDGE = QColor("#080808")
-_C_DIAL_BASE = QColor("#141414")
-_C_DIAL_TOP = QColor("#242424")
+_C_TRACK_GLOW = QColor(T.INSTRUMENT_SHIFT_YELLOW)
+_C_TRACK_HOT = QColor(T.INSTRUMENT_SHIFT_ORANGE)
+_C_CAR = QColor(T.INSTRUMENT_SHIFT_RED)
+_C_LABEL = QColor(T.INSTRUMENT_SECONDARY_LABEL)
+_C_DIAL_EDGE = QColor(T.INSTRUMENT_GLASS_EDGE)
+_C_DIAL_BASE = QColor(T.INSTRUMENT_DIAL_BASE)
+_C_DIAL_TOP = QColor(T.INSTRUMENT_DIAL_HIGHLIGHT)
 _FONT_FAMILIES = ["Inter", "Helvetica Neue", "Arial"]
 
 
@@ -48,6 +49,7 @@ class GPSTrack(QWidget):
         self._ref_lon = None
         self._current_index = None
         self._visible_indices = np.array([], dtype=int)
+        self._map_bounds = None
         self._background_color = QColor(_C_DIAL_BASE)
         self._background_opacity = 0.9
 
@@ -73,6 +75,7 @@ class GPSTrack(QWidget):
         self._y_data = None
         self._current_index = None
         self._visible_indices = np.array([], dtype=int)
+        self._map_bounds = None
 
         usable_len = min(len(self._lat_data), len(self._lon_data), len(self._time_data))
         if usable_len <= 0:
@@ -147,6 +150,7 @@ class GPSTrack(QWidget):
         if self._time_data is None or self._x_data is None or len(self._time_data) == 0:
             self._visible_indices = np.array([], dtype=int)
             self._current_index = None
+            self._map_bounds = None
             self.update()
             return
 
@@ -158,7 +162,22 @@ class GPSTrack(QWidget):
 
         if len(self._visible_indices) == 0:
             self._current_index = None
+            self._map_bounds = None
         else:
+            x_values = self._x_data[self._visible_indices]
+            y_values = self._y_data[self._visible_indices]
+            x_min, x_max = float(np.min(x_values)), float(np.max(x_values))
+            y_min, y_max = float(np.min(y_values)), float(np.max(y_values))
+            x_range = x_max - x_min
+            y_range = y_max - y_min
+            max_range = max(x_range, y_range, 20.0)
+            x_center = (x_min + x_max) / 2.0
+            y_center = (y_min + y_max) / 2.0
+            self._map_bounds = (
+                x_center - max_range / 2.0,
+                y_center - max_range / 2.0,
+                max_range,
+            )
             visible_time = self._time_data[self._visible_indices]
             self._current_index = int(
                 self._visible_indices[np.argmin(np.abs(visible_time - self._current_time))]
@@ -196,26 +215,21 @@ class GPSTrack(QWidget):
         self._draw_label(painter, QRectF(draw_rect))
 
     def _draw_background(self, painter, rect):
-        bg = QColor(self._background_color)
-        bg.setAlpha(int(255 * self._background_opacity))
-
-        outer_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        outer_grad.setColorAt(0.00, _C_DIAL_TOP)
-        outer_grad.setColorAt(0.48, _C_DIAL_BASE)
-        outer_grad.setColorAt(1.00, _C_DIAL_EDGE)
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(outer_grad)
-        painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
-        if self._background_opacity > 0.01:
-            painter.setBrush(bg)
-            painter.drawRoundedRect(rect, T.RADIUS_LG, T.RADIUS_LG)
-
         border_alpha = max(18, int(52 * max(self._background_opacity, 0.35)))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(255, 255, 255, border_alpha), 1))
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), T.RADIUS_LG, T.RADIUS_LG)
+        draw_overlay_card(
+            painter,
+            rect,
+            self._background_color,
+            self._background_opacity,
+            radius=T.RADIUS_LG,
+            base_gradient=[
+                (0.00, _C_DIAL_TOP),
+                (0.48, _C_DIAL_BASE),
+                (1.00, _C_DIAL_EDGE),
+            ],
+            border_alpha=border_alpha,
+            border_inset=0.5,
+        )
 
         inner = rect.adjusted(8, 8, -8, -8)
         vignette = QRadialGradient(inner.center(), inner.width() * 0.9)
@@ -354,7 +368,9 @@ class GPSTrack(QWidget):
         )
 
         painter.setPen(QPen(QColor(0, 0, 0, 55), 1))
-        painter.setBrush(QColor(245, 246, 247, 235))
+        badge_bg = QColor(T.INSTRUMENT_SPEED_BADGE_BG)
+        badge_bg.setAlpha(235)
+        painter.setBrush(badge_bg)
         painter.drawRoundedRect(badge, T.RADIUS_MD, T.RADIUS_MD)
 
         painter.setPen(QPen(QColor(255, 255, 255, 130), 1))
@@ -366,7 +382,7 @@ class GPSTrack(QWidget):
         speed_font.setPointSize(max(8, int(height * 0.45)))
         speed_font.setWeight(QFont.Weight.Bold)
         painter.setFont(speed_font)
-        painter.setPen(QPen(QColor("#202124")))
+        painter.setPen(QPen(QColor(T.INSTRUMENT_SPEED_BADGE_TEXT)))
 
         speed_rect = badge.adjusted(3, 1, -3, -height * 0.33)
         painter.drawText(speed_rect, Qt.AlignmentFlag.AlignCenter, speed_text)
@@ -377,7 +393,7 @@ class GPSTrack(QWidget):
             label_font.setPointSize(max(4, int(height * 0.22)))
             label_font.setWeight(QFont.Weight.Medium)
             painter.setFont(label_font)
-            painter.setPen(QPen(QColor("#5f6368")))
+            painter.setPen(QPen(QColor(T.INSTRUMENT_SPEED_BADGE_LABEL)))
             label_rect = badge.adjusted(4, height * 0.56, -4, -1)
             painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, label)
 
@@ -389,24 +405,12 @@ class GPSTrack(QWidget):
         ]
 
     def _mapped_point(self, idx, plot_rect):
-        if idx is None or self._x_data is None or self._y_data is None:
+        if idx is None or self._x_data is None or self._y_data is None or self._map_bounds is None:
             return None
         if idx < 0 or idx >= len(self._x_data):
             return None
 
-        x_values = self._x_data[self._visible_indices]
-        y_values = self._y_data[self._visible_indices]
-        x_min, x_max = float(np.min(x_values)), float(np.max(x_values))
-        y_min, y_max = float(np.min(y_values)), float(np.max(y_values))
-        x_range = x_max - x_min
-        y_range = y_max - y_min
-        max_range = max(x_range, y_range, 20.0)
-
-        x_center = (x_min + x_max) / 2.0
-        y_center = (y_min + y_max) / 2.0
-        x_min = x_center - max_range / 2.0
-        y_min = y_center - max_range / 2.0
-
+        x_min, y_min, max_range = self._map_bounds
         x = (float(self._x_data[idx]) - x_min) / max_range
         y = (float(self._y_data[idx]) - y_min) / max_range
         return QPointF(

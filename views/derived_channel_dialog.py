@@ -46,6 +46,7 @@ class DerivedChannelDialog(QDialog):
         self._telemetry_data = telemetry_data
         self._result = None
         self._last_preview = None
+        self._last_preview_key = None
         self._editing_name = None
         self.setWindowTitle("Math Channel")
         self.setModal(True)
@@ -344,10 +345,14 @@ class DerivedChannelDialog(QDialog):
         self.formula_edit.setTextCursor(cursor)
         self.formula_edit.setFocus()
 
-    def _validate_inputs(self, confirm_overwrite=False):
+    def _current_input_key(self, name, unit, formula, base_channel):
+        return (name, unit, formula, base_channel)
+
+    def _validate_inputs(self, confirm_overwrite=False, use_preview_cache=False):
         name = self.name_edit.text().strip()
         if not name:
             raise FormulaError("Enter an output channel name.")
+        unit = self.unit_edit.text().strip() or None
         formula = self.formula_edit.toPlainText().strip()
         base_channel = self.base_combo.text().strip()
         if not base_channel:
@@ -372,6 +377,12 @@ class DerivedChannelDialog(QDialog):
                     raise FormulaError("Choose a different name or confirm overwrite.")
             overwrite = True
 
+        input_key = self._current_input_key(name, unit, formula, base_channel)
+        if use_preview_cache and self._last_preview_key == input_key and self._last_preview:
+            result = dict(self._last_preview)
+            result["overwrite"] = overwrite
+            return result
+
         data, frequency, references = evaluate_formula_samples(
             self._telemetry_data, formula, base_channel
         )
@@ -381,7 +392,7 @@ class DerivedChannelDialog(QDialog):
 
         return {
             "name": name,
-            "unit": self.unit_edit.text().strip() or None,
+            "unit": unit,
             "formula": formula,
             "base_channel": base_channel,
             "data": data,
@@ -394,7 +405,15 @@ class DerivedChannelDialog(QDialog):
     def _preview(self):
         try:
             self._last_preview = self._validate_inputs(confirm_overwrite=False)
+            self._last_preview_key = self._current_input_key(
+                self._last_preview["name"],
+                self._last_preview["unit"],
+                self._last_preview["formula"],
+                self._last_preview["base_channel"],
+            )
         except FormulaError as exc:
+            self._last_preview = None
+            self._last_preview_key = None
             self._show_status(str(exc), T.ERROR)
             return
 
@@ -407,7 +426,10 @@ class DerivedChannelDialog(QDialog):
 
     def _create(self):
         try:
-            self._result = self._validate_inputs(confirm_overwrite=True)
+            self._result = self._validate_inputs(
+                confirm_overwrite=True,
+                use_preview_cache=True,
+            )
         except FormulaError as exc:
             self._show_status(str(exc), T.ERROR)
             return

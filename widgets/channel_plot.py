@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -8,6 +10,46 @@ import utils.theme as T
 
 
 DEFAULT_VIEW_SECONDS = 60.0
+MIN_SELECTION_WIDTH = 0.001
+logger = logging.getLogger(__name__)
+
+
+def visible_time_indices(time_array, start_time, end_time):
+    if time_array is None or len(time_array) == 0:
+        return 0, 0
+    if not (np.isfinite(start_time) and np.isfinite(end_time)):
+        return 0, 0
+    if end_time < start_time:
+        return 0, 0
+
+    start_idx = int(np.searchsorted(time_array, start_time, side="left"))
+    end_idx = int(np.searchsorted(time_array, end_time, side="right"))
+    start_idx = max(0, min(start_idx, len(time_array)))
+    end_idx = max(start_idx, min(end_idx, len(time_array)))
+    return start_idx, end_idx
+
+
+def visible_finite_min_max(data, time_array, start_time, end_time):
+    if data is None or time_array is None or len(data) == 0 or len(time_array) == 0:
+        return None
+
+    sample_count = min(len(data), len(time_array))
+    start_idx, end_idx = visible_time_indices(time_array[:sample_count], start_time, end_time)
+    if end_idx <= start_idx:
+        return None
+
+    visible_data = data[start_idx:end_idx]
+    finite_data = visible_data[np.isfinite(visible_data)]
+    if len(finite_data) == 0:
+        return None
+
+    y_min = float(np.min(finite_data))
+    y_max = float(np.max(finite_data))
+    if not (np.isfinite(y_min) and np.isfinite(y_max)):
+        return None
+    if max(abs(y_min), abs(y_max)) > 1e30:
+        return None
+    return y_min, y_max
 
 
 def format_plot_value(value):
@@ -210,17 +252,38 @@ class ChannelPlot(QWidget):
         )
 
     def set_data(self, data, time_array):
-        self._channel_data = np.asarray(data) if data is not None else None
-        self._time_array = np.asarray(time_array) if time_array is not None else None
+        channel_data = np.asarray(data) if data is not None else None
+        time_values = np.asarray(time_array) if time_array is not None else None
 
-        if self._channel_data is not None and self._time_array is not None:
-            finite_mask = np.isfinite(self._channel_data) & np.isfinite(self._time_array)
-            if np.any(finite_mask):
-                self._channel_data = self._channel_data[finite_mask]
-                self._time_array = self._time_array[finite_mask]
+        if channel_data is not None and time_values is not None:
+            if channel_data.ndim != 1 or time_values.ndim != 1:
+                logger.warning(
+                    "Rejected plot data for %s: expected 1D arrays, got data shape %s and "
+                    "time shape %s",
+                    self._channel_name or "<unnamed>",
+                    channel_data.shape,
+                    time_values.shape,
+                )
+                return
+            if len(channel_data) != len(time_values):
+                logger.warning(
+                    "Rejected plot data for %s: data length %s does not match time length %s",
+                    self._channel_name or "<unnamed>",
+                    len(channel_data),
+                    len(time_values),
+                )
+                return
+
+            finite_time_mask = np.isfinite(time_values)
+            if np.any(finite_time_mask):
+                channel_data = channel_data[finite_time_mask]
+                time_values = time_values[finite_time_mask]
             else:
-                self._channel_data = np.array([])
-                self._time_array = np.array([])
+                channel_data = np.array([])
+                time_values = np.array([])
+
+        self._channel_data = channel_data
+        self._time_array = time_values
 
         if self._channel_data is not None and self._time_array is not None:
             self.data_curve.setData(self._time_array, self._channel_data)
@@ -294,15 +357,11 @@ class ChannelPlot(QWidget):
 
     def set_selection_window(self, start_time, end_time, emit=False):
         if self._selection_updating:
-            return
-        start_time, end_time = self._clamp_region(start_time, end_time)
-        width = max(0.001, end_time - start_time)
-        max_width = self._max_time_span()
-        if max_width is not None:
-            width = min(width, max_width)
+            return self._last_region if self._last_region is not None else (start_time, end_time)
+
+        width = self._selection_window_width(start_time, end_time)
         self._selection_width = width
-        end_time = start_time + width
-        start_time, end_time = self._clamp_region(start_time, end_time)
+        start_time, end_time = self._clamp_region_to_width(start_time, width)
         self._lock_window = True
 
         if self._selection_region is not None:
@@ -312,6 +371,7 @@ class ChannelPlot(QWidget):
             self._last_region = (start_time, end_time)
         if emit:
             self.selection_moved.emit(start_time, end_time)
+        return start_time, end_time
 
     def _apply_view_window(self, start_time, end_time):
         if self._time_array is not None and len(self._time_array) > 0:
@@ -327,23 +387,16 @@ class ChannelPlot(QWidget):
         if np.isfinite(start_time) and np.isfinite(end_time):
             self.plot_widget.setXRange(start_time, end_time, padding=0)
 
-        if self._channel_data is not None and len(self._channel_data) > 0:
-            mask = (self._time_array >= start_time) & (self._time_array <= end_time)
-            if np.any(mask):
-                visible_data = self._channel_data[mask]
-                finite_mask = np.isfinite(visible_data)
-                if np.any(finite_mask):
-                    finite_data = visible_data[finite_mask]
-                    y_min = float(np.min(finite_data))
-                    y_max = float(np.max(finite_data))
-                    if np.isfinite(y_min) and np.isfinite(y_max):
-                        if max(abs(y_min), abs(y_max)) > 1e30:
-                            return
-                        margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
-                        self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
-                        self._range_label.setText(
-                            f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
-                        )
+        y_bounds = visible_finite_min_max(
+            self._channel_data, self._time_array, start_time, end_time
+        )
+        if y_bounds is not None:
+            y_min, y_max = y_bounds
+            margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
+            self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
+            self._range_label.setText(
+                f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
+            )
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)
@@ -389,19 +442,37 @@ class ChannelPlot(QWidget):
         self._selection_region.setBounds((min_time, max_time))
 
     def _clamp_region(self, start_time, end_time):
-        if self._time_array is not None and len(self._time_array) > 0:
-            min_time = float(self._time_array[0])
-            max_time = float(self._time_array[-1])
-            start_time = max(min_time, start_time)
-            end_time = min(max_time, end_time)
-            if end_time <= start_time:
-                end_time = min(max_time, start_time + 0.001)
-        return start_time, end_time
+        width = self._selection_window_width(start_time, end_time)
+        return self._clamp_region_to_width(start_time, width)
 
-    def _max_time_span(self):
+    def _selection_window_width(self, start_time, end_time):
+        width = end_time - start_time
+        if not np.isfinite(width) or width <= 0:
+            return MIN_SELECTION_WIDTH
+        return max(MIN_SELECTION_WIDTH, float(width))
+
+    def _clamp_region_to_width(self, start_time, width):
+        if not np.isfinite(start_time):
+            start_time = 0.0
+        if not np.isfinite(width) or width <= 0:
+            width = MIN_SELECTION_WIDTH
+
         if self._time_array is None or len(self._time_array) == 0:
-            return None
-        return float(self._time_array[-1]) - float(self._time_array[0])
+            return start_time, start_time + width
+
+        min_time = float(self._time_array[0])
+        max_time = float(self._time_array[-1])
+        if not (np.isfinite(min_time) and np.isfinite(max_time)):
+            return start_time, start_time + width
+
+        span = max_time - min_time
+        if span <= 0:
+            return min_time, max_time
+
+        visible_width = min(width, span)
+        max_start = max_time - visible_width
+        start_time = max(min_time, min(max_start, start_time))
+        return start_time, start_time + visible_width
 
     def _on_region_changed(self):
         if self._selection_updating:
