@@ -6,9 +6,8 @@ from controllers.export_renderer import mapped_overlay_rect
 class ExportPlacementTest(unittest.TestCase):
     def test_gps_bottom_left_rect_maps_to_same_relative_export_rect(self):
         item = {
-            "pos_norm": (20 / (640 - 150), 190 / (360 - 150)),
-            "scale": 1.0,
-            "preview_size": (640, 360),
+            "geometry": {"x": 20, "y": 190, "width": 150, "height": 150},
+            "source_size": (640, 360),
             "widget_size": (150, 150),
         }
 
@@ -23,9 +22,8 @@ class ExportPlacementTest(unittest.TestCase):
 
     def test_input_hud_keeps_bottom_right_relative_position(self):
         item = {
-            "pos_norm": (260 / (640 - 360), 230 / (360 - 110)),
-            "scale": 1.0,
-            "preview_size": (640, 360),
+            "geometry": {"x": 260, "y": 230, "width": 360, "height": 110},
+            "source_size": (640, 360),
             "widget_size": (360, 110),
         }
 
@@ -40,9 +38,8 @@ class ExportPlacementTest(unittest.TestCase):
 
     def test_scaled_overlay_preserves_visual_size_proportionally(self):
         item = {
-            "pos_norm": (40 / (800 - 300), 30 / (450 - 300)),
-            "scale": 2.0,
-            "preview_size": (800, 450),
+            "geometry": {"x": 40, "y": 30, "width": 300, "height": 300},
+            "source_size": (800, 450),
             "widget_size": (150, 150),
         }
 
@@ -54,6 +51,22 @@ class ExportPlacementTest(unittest.TestCase):
         self.assertAlmostEqual(height, 600.0)
         self.assertAlmostEqual(scale_x, 4.0)
         self.assertAlmostEqual(scale_y, 4.0)
+
+    def test_non_uniform_geometry_renders_exact_export_size(self):
+        item = {
+            "geometry": {"x": 100, "y": 50, "width": 200, "height": 100},
+            "source_size": (1000, 500),
+            "widget_size": (100, 100),
+        }
+
+        x, y, width, height, scale_x, scale_y = mapped_overlay_rect(item, 2000, 1000)
+
+        self.assertAlmostEqual(x, 200.0)
+        self.assertAlmostEqual(y, 100.0)
+        self.assertAlmostEqual(width, 400.0)
+        self.assertAlmostEqual(height, 200.0)
+        self.assertAlmostEqual(scale_x, 4.0)
+        self.assertAlmostEqual(scale_y, 2.0)
 
 
 if __name__ == "__main__":

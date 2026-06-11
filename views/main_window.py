@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, QPointF, QObject, QThread, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import Qt, QObject, QThread, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
@@ -282,44 +282,31 @@ class OverlayAdapter:
 
     @property
     def position(self):
-        proxy = self._video_player.get_overlay_proxy(self._overlay.key)
-        if proxy is None:
-            return (0.0, 0.0)
-        bounds = self._video_player.get_video_scene_rect()
-        width, height = self._overlay_visual_size(proxy)
-        available_w = max(1.0, bounds.width() - width)
-        available_h = max(1.0, bounds.height() - height)
-        pos = proxy.pos()
-        x = (pos.x() - bounds.left()) / available_w
-        y = (pos.y() - bounds.top()) / available_h
-        return (max(0.0, min(1.0, x)), max(0.0, min(1.0, y)))
-
-    def _overlay_visual_size(self, proxy):
-        rect = proxy.boundingRect()
-        width = rect.width()
-        height = rect.height()
-        if width <= 0 or height <= 0:
-            size = (
-                self._overlay.widget.size()
-                if self._overlay.widget.size().isValid()
-                else self._overlay.widget.sizeHint()
-            )
-            width = size.width()
-            height = size.height()
-        return width * proxy.scale(), height * proxy.scale()
+        geometry = self.geometry
+        return (geometry["x"], geometry["y"])
 
     @property
     def position_pixels(self):
-        proxy = self._video_player.get_overlay_proxy(self._overlay.key)
-        if proxy is None:
-            return (0.0, 0.0)
-        pos = proxy.pos()
-        return (pos.x(), pos.y())
+        geometry = self.geometry
+        return (geometry["x"], geometry["y"])
 
     @property
-    def scale(self):
-        proxy = self._video_player.get_overlay_proxy(self._overlay.key)
-        return proxy.scale() if proxy is not None else 1.0
+    def geometry(self):
+        geometry = self._video_player.get_overlay_geometry(self._overlay.key)
+        if geometry is None:
+            return {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}
+        return geometry
+
+    @property
+    def canvas_size(self):
+        size = self._video_player.get_source_video_size()
+        return (size.width(), size.height())
+
+    @property
+    def intrinsic_size(self):
+        widget = self._overlay.widget
+        size = widget.size() if widget.size().isValid() else widget.sizeHint()
+        return (max(1.0, float(size.width())), max(1.0, float(size.height())))
 
     @property
     def opacity(self):
@@ -585,23 +572,16 @@ class OverlayAdapter:
         self._video_player.refresh_overlay_visibility()
 
     def set_position(self, x, y):
-        proxy = self._video_player.get_overlay_proxy(self._overlay.key)
-        if proxy is None:
-            return
-        bounds = self._video_player.get_video_scene_rect()
-        width, height = self._overlay_visual_size(proxy)
-        available_w = max(0.0, bounds.width() - width)
-        available_h = max(0.0, bounds.height() - height)
-        x = max(0.0, min(1.0, x))
-        y = max(0.0, min(1.0, y))
-        pos = QPointF(bounds.left() + available_w * x, bounds.top() + available_h * y)
-        self._video_player.set_overlay_position(self._overlay.key, pos)
+        geometry = self.geometry
+        geometry["x"] = x
+        geometry["y"] = y
+        self._video_player.set_overlay_geometry(self._overlay.key, geometry)
 
-    def set_scale(self, scale):
-        proxy = self._video_player.get_overlay_proxy(self._overlay.key)
-        if proxy is None:
-            return
-        proxy.setScale(scale)
+    def set_geometry(self, x, y, width, height):
+        self._video_player.set_overlay_geometry(
+            self._overlay.key,
+            {"x": x, "y": y, "width": width, "height": height},
+        )
 
     def set_opacity(self, opacity):
         proxy = self._video_player.get_overlay_proxy(self._overlay.key)
@@ -1494,6 +1474,8 @@ class MainWindow(QMainWindow):
 
     def _add_overlay_from_config(self, overlay_config, assets=None):
         config = self._merged_overlay_config(overlay_config)
+        if "_setup_canvas" in overlay_config:
+            config["_setup_canvas"] = overlay_config["_setup_canvas"]
         placement = config.get("placement", {})
         channels = config.get("channels", {})
         self._add_overlay_instance(
@@ -1858,18 +1840,52 @@ class MainWindow(QMainWindow):
         proxy = self._video_player.get_overlay_proxy(key)
         if proxy is None:
             return
-        proxy.setScale(float(setup_config.get("scale", 1.0)))
         proxy.setOpacity(float(setup_config.get("opacity", 1.0)))
+        geometry = self._geometry_from_setup(key, setup_config)
+        if geometry is not None:
+            self._video_player.set_overlay_geometry(
+                key,
+                geometry,
+                clamp=self._video_player.has_source_video_size(),
+            )
+
+    def _geometry_from_setup(self, key, setup_config):
+        geometry = setup_config.get("geometry")
+        if isinstance(geometry, dict):
+            canvas = setup_config.get("_setup_canvas") or {}
+            source_size = self._video_player.get_source_video_size()
+            canvas_width = float(canvas.get("width") or source_size.width() or 1.0)
+            canvas_height = float(canvas.get("height") or source_size.height() or 1.0)
+            if self._video_player.has_source_video_size():
+                scale_x = source_size.width() / max(1.0, canvas_width)
+                scale_y = source_size.height() / max(1.0, canvas_height)
+            else:
+                scale_x = 1.0
+                scale_y = 1.0
+            return {
+                "x": float(geometry.get("x", 0.0)) * scale_x,
+                "y": float(geometry.get("y", 0.0)) * scale_y,
+                "width": float(geometry.get("width", 1.0)) * scale_x,
+                "height": float(geometry.get("height", 1.0)) * scale_y,
+            }
+
         position = setup_config.get("position")
-        if (
+        if not (
             isinstance(position, dict)
             and position.get("x") is not None
             and position.get("y") is not None
         ):
-            self._video_player.set_overlay_position(
-                key,
-                QPointF(float(position["x"]), float(position["y"])),
-            )
+            return None
+
+        current = self._video_player.get_overlay_geometry(key)
+        if current is None:
+            current = {"width": 1.0, "height": 1.0}
+        scale = float(setup_config.get("scale", 1.0))
+        current["x"] = float(position["x"])
+        current["y"] = float(position["y"])
+        current["width"] = max(1.0, current["width"] * scale)
+        current["height"] = max(1.0, current["height"] * scale)
+        return current
 
     def _apply_global_background(self):
         for overlay in self._overlays.values():
@@ -2092,7 +2108,10 @@ class MainWindow(QMainWindow):
             self._update_info_panel()
 
         self._clear_overlay_instances()
+        setup_canvas = data.get("canvas", {})
         for overlay_config in data.get("overlays", []):
+            overlay_config = copy.deepcopy(overlay_config)
+            overlay_config["_setup_canvas"] = setup_canvas
             self._add_overlay_from_config(overlay_config, data.get("assets", {}))
 
         if self._telemetry_data is not None:
@@ -2546,7 +2565,9 @@ class MainWindow(QMainWindow):
             return
         self._edit_overlay_key = key
         proxy = self._video_player.get_overlay_proxy(key)
-        self._edit_original_pos = proxy.pos() if proxy is not None else None
+        self._edit_original_pos = (
+            self._video_player.get_overlay_geometry(key) if proxy is not None else None
+        )
         adapter = OverlayAdapter(
             overlay,
             self._video_player,
@@ -2565,7 +2586,7 @@ class MainWindow(QMainWindow):
 
     def _cancel_overlay_edit(self):
         if self._edit_overlay_key and self._edit_original_pos is not None:
-            self._video_player.set_overlay_position(self._edit_overlay_key, self._edit_original_pos)
+            self._video_player.set_overlay_geometry(self._edit_overlay_key, self._edit_original_pos)
         self._exit_overlay_edit(save=False)
 
     def _exit_overlay_edit(self, save):
