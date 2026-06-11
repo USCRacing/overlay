@@ -35,6 +35,8 @@ class OverlaySetupConfigTest(unittest.TestCase):
         setup = load_default_setup()
 
         self.assertEqual(setup["schema_version"], 1)
+        self.assertEqual(setup["global_background"]["color"], "#ebebeb")
+        self.assertEqual(setup["global_background"]["opacity"], 0.35)
         self.assertEqual(
             set(setup["overlay_defaults"]),
             {"gauge", "input_hud", "gg", "gps", "bar", "text", "logo"},
@@ -43,6 +45,24 @@ class OverlaySetupConfigTest(unittest.TestCase):
             [item["key"] for item in setup["overlays"]],
             ["gauge", "input_hud", "gg", "gps"],
         )
+
+    def test_default_setup_has_all_serialized_overlay_settings(self):
+        setup = load_default_setup()
+
+        for overlay_type, default_config in setup["overlay_defaults"].items():
+            overlay = OverlayInstance(f"{overlay_type}_1", overlay_type, overlay_type, object())
+            serialized = overlay_to_dict(overlay, video_player=None, include_asset=False)
+
+            self.assertEqual(
+                set(default_config["settings"]),
+                set(serialized["settings"]),
+                overlay_type,
+            )
+            self.assertEqual(
+                set(default_config["background"]),
+                {"override", "color", "opacity"},
+                overlay_type,
+            )
 
     def test_unsupported_schema_version_is_rejected(self):
         with self.assertRaises(OverlaySetupError):
@@ -101,6 +121,17 @@ class OverlaySetupConfigTest(unittest.TestCase):
         self.assertEqual(setup["math_channels"][0]["name"], "Speed mph")
         self.assertEqual(setup["math_channels"][0]["references"], ["Speed"])
 
+    def test_setup_from_state_serializes_global_background(self):
+        setup = setup_from_state(
+            {},
+            [],
+            video_player=None,
+            global_background=(QColor("#123456"), 0.42),
+        )
+
+        self.assertEqual(setup["global_background"]["color"], "#123456")
+        self.assertEqual(setup["global_background"]["opacity"], 0.42)
+
     def test_save_setup_accepts_unknown_optional_fields(self):
         setup = {
             "schema_version": 1,
@@ -148,6 +179,125 @@ class OverlaySetupConfigTest(unittest.TestCase):
             self.assertEqual(overlay.input_hud_throttle_channel, "Driver Throttle")
             self.assertEqual(overlay.input_hud_brake_channel, "Brake Pressure")
             self.assertEqual(overlay.input_hud_steering_channel, "Steering Angle")
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_setup_reload_preserves_widget_backgrounds(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+        from PyQt6.QtWidgets import QApplication
+
+        from views.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        window = MainWindow()
+        setup = {
+            "schema_version": 1,
+            "math_channels": [],
+            "assets": {},
+            "overlays": [
+                {
+                    "key": f"{overlay_type}_custom",
+                    "type": overlay_type,
+                    "background": {
+                        "override": True,
+                        "color": "#123456",
+                        "opacity": 0.42,
+                    },
+                }
+                for overlay_type in ("text", "gg", "gps")
+            ],
+        }
+        try:
+            window._replace_overlay_setup(setup, require_telemetry=False)
+
+            for overlay_type in ("text", "gg", "gps"):
+                overlay = window._overlays[f"{overlay_type}_custom"]
+                self.assertTrue(overlay.background_override)
+                self.assertEqual(overlay.background_color.name(), "#123456")
+                self.assertEqual(overlay.background_opacity, 0.42)
+                self.assertEqual(overlay.widget._background_color.name(), "#123456")
+                self.assertEqual(overlay.widget._background_opacity, 0.42)
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_setup_reload_applies_global_background_to_non_overridden_overlay(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+        from PyQt6.QtWidgets import QApplication
+
+        from views.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        window = MainWindow()
+        setup = {
+            "schema_version": 1,
+            "global_background": {
+                "color": "#112233",
+                "opacity": 0.66,
+            },
+            "math_channels": [],
+            "assets": {},
+            "overlays": [
+                {
+                    "key": "bar_custom",
+                    "type": "bar",
+                    "background": {
+                        "override": False,
+                        "color": "#ebebeb",
+                        "opacity": 0.35,
+                    },
+                }
+            ],
+        }
+        try:
+            window._replace_overlay_setup(setup, require_telemetry=False)
+
+            overlay = window._overlays["bar_custom"]
+            self.assertFalse(overlay.background_override)
+            self.assertEqual(window._global_overlay_bg_color.name(), "#112233")
+            self.assertEqual(window._global_overlay_bg_opacity, 0.66)
+            self.assertEqual(overlay.widget._background_color.name(), "#112233")
+            self.assertEqual(overlay.widget._background_opacity, 0.66)
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def test_setup_reload_keeps_disabled_overlay_hidden(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+        from PyQt6.QtWidgets import QApplication
+
+        from views.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        window = MainWindow()
+        setup = {
+            "schema_version": 1,
+            "math_channels": [],
+            "assets": {},
+            "overlays": [
+                {
+                    "key": "bar_disabled",
+                    "type": "bar",
+                    "enabled": False,
+                }
+            ],
+        }
+        try:
+            window._replace_overlay_setup(setup, require_telemetry=False)
+
+            overlay = window._overlays["bar_disabled"]
+            proxy = window._video_player.get_overlay_proxy("bar_disabled")
+            self.assertFalse(overlay.enabled)
+            self.assertFalse(overlay.widget.isVisible())
+            self.assertIsNotNone(proxy)
+            self.assertFalse(proxy.isVisible())
         finally:
             window.close()
             window.deleteLater()

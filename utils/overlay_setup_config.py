@@ -63,6 +63,9 @@ def validate_setup(data):
     overlays = data.get("overlays", [])
     if not isinstance(overlays, list):
         raise OverlaySetupError("Setup field 'overlays' must be a list.")
+    global_background = data.get("global_background")
+    if global_background is not None and not isinstance(global_background, dict):
+        raise OverlaySetupError("Setup field 'global_background' must be a JSON object.")
     for index, overlay in enumerate(overlays):
         if not isinstance(overlay, dict):
             raise OverlaySetupError(f"Overlay #{index + 1} must be a JSON object.")
@@ -280,7 +283,13 @@ def settings_to_dict(overlay):
     return {}
 
 
-def setup_from_state(overlays, overlay_order, video_player, telemetry_data=None):
+def setup_from_state(
+    overlays,
+    overlay_order,
+    video_player,
+    telemetry_data=None,
+    global_background=None,
+):
     assets = {}
     overlay_items = []
     for key in overlay_order:
@@ -307,9 +316,16 @@ def setup_from_state(overlays, overlay_order, video_player, telemetry_data=None)
                     }
                 )
 
-    return {
+    setup = {
         "schema_version": SCHEMA_VERSION,
         "math_channels": math_channels,
         "overlays": overlay_items,
         "assets": assets,
     }
+    if global_background is not None:
+        color, opacity = global_background
+        setup["global_background"] = {
+            "color": color_to_hex(color),
+            "opacity": float(opacity),
+        }
+    return setup

@@ -1758,9 +1758,10 @@ class MainWindow(QMainWindow):
             widget.set_steering_degrees_range(overlay.input_hud_steering_degrees_range)
 
         if overlay_type == "text":
-            overlay.background_override = True
-            overlay.background_color = QColor(T.INSTRUMENT_TEXT_BG)
-            overlay.background_opacity = 1.0
+            if setup_config is None:
+                overlay.background_override = True
+                overlay.background_color = QColor(T.INSTRUMENT_TEXT_BG)
+                overlay.background_opacity = 1.0
             widget.set_title(overlay.text_title)
             widget.set_channel_name(overlay.channel or "")
             widget.set_format(overlay.text_format)
@@ -1781,9 +1782,10 @@ class MainWindow(QMainWindow):
             widget.set_logo_path(overlay.logo_path)
 
         if overlay_type == "gg":
-            overlay.background_override = True
-            overlay.background_color = QColor(T.BG_PANEL)
-            overlay.background_opacity = 0.9
+            if setup_config is None:
+                overlay.background_override = True
+                overlay.background_color = QColor(T.BG_PANEL)
+                overlay.background_opacity = 0.9
             widget.set_max_g(overlay.gg_max)
             widget.set_axis_visibility(overlay.gg_show_axes)
             widget.set_axis_titles(overlay.gg_x_title, overlay.gg_y_title)
@@ -1791,9 +1793,10 @@ class MainWindow(QMainWindow):
             widget.set_radial_ticks(overlay.gg_major_tick, overlay.gg_minor_tick)
 
         if overlay_type == "gps":
-            overlay.background_override = True
-            overlay.background_color = QColor(T.INSTRUMENT_DIAL_BASE)
-            overlay.background_opacity = 0.9
+            if setup_config is None:
+                overlay.background_override = True
+                overlay.background_color = QColor(T.INSTRUMENT_DIAL_BASE)
+                overlay.background_opacity = 0.9
             widget.set_time_window_bounds(overlay.gps_window_before, overlay.gps_window_after)
             widget.set_arrow_size(overlay.gps_arrow_size)
             widget.set_speedometer_size(overlay.gps_speedometer_size)
@@ -1819,7 +1822,7 @@ class MainWindow(QMainWindow):
             overlay.apply_background(self._global_overlay_bg_color, self._global_overlay_bg_opacity)
 
         widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        widget.setVisible(True)
+        widget.setVisible(overlay.enabled)
         self._overlays[key] = overlay
         self._overlay_order.append(key)
 
@@ -2019,6 +2022,7 @@ class MainWindow(QMainWindow):
                 self._overlay_order,
                 self._video_player,
                 self._telemetry_data,
+                global_background=self._get_global_background(),
             )
             save_setup(path, data)
         except OverlaySetupError as exc:
@@ -2074,6 +2078,11 @@ class MainWindow(QMainWindow):
 
         warnings = []
         invalid_math = set()
+        global_background = data.get("global_background", {})
+        self._set_global_background(
+            color_from_hex(global_background.get("color"), "#ebebeb"),
+            float(global_background.get("opacity", 0.35)),
+        )
         if self._telemetry_data is not None:
             invalid_math, math_warnings = self._replace_math_channels(data.get("math_channels", []))
             warnings.extend(math_warnings)
