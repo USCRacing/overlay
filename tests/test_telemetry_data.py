@@ -58,6 +58,16 @@ class TelemetryDataLoadTest(unittest.TestCase):
 
         self.assertEqual(sys.path, before)
 
+    def test_get_values_at_time_can_limit_channel_names(self):
+        telemetry = TelemetryData()
+        telemetry.add_derived_channel("Speed", [0.0, 10.0, 20.0], frequency=1.0)
+        telemetry.add_derived_channel("RPM", [1000.0, 2000.0, 3000.0], frequency=1.0)
+
+        values = telemetry.get_values_at_time(1.5, channel_names={"Speed"})
+
+        self.assertEqual(set(values), {"Speed"})
+        self.assertAlmostEqual(values["Speed"], 15.0)
+
 
 if __name__ == "__main__":
     unittest.main()

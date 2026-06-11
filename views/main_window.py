@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import threading
 
+import numpy as np
 from PyQt6.QtWidgets import (
     QMainWindow,
     QWidget,
@@ -30,6 +31,7 @@ from PyQt6.QtGui import QColor
 import qtawesome as qta
 import utils.theme as T
 from utils.derived_channel import FormulaError, evaluate_formula_samples
+from utils.perf import timed
 from utils.overlay_validation import (
     apply_gg_transform,
     validate_gg_transform,
@@ -988,6 +990,7 @@ class MainWindow(QMainWindow):
         self._overlays = {}
         self._overlay_order = []
         self._overlay_type_counters = {}
+        self._active_overlay_channels = None
         self._startup_setup_warning = None
         self._default_setup = self._load_default_overlay_setup()
         self._setup_asset_dir = tempfile.mkdtemp(prefix="telemetry_overlay_assets_")
@@ -1357,9 +1360,7 @@ class MainWindow(QMainWindow):
         # -- Channels section --
         self._channels_group = QWidget()
         self._channels_group.setStyleSheet("background: transparent; border: none;")
-        self._channels_group.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
-        )
+        self._channels_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         channels_vbox = QVBoxLayout(self._channels_group)
         channels_vbox.setContentsMargins(14, 6, 14, 8)
         channels_vbox.setSpacing(5)
@@ -1508,6 +1509,7 @@ class MainWindow(QMainWindow):
             setup_config=config,
             assets=assets or {},
         )
+        self._invalidate_active_overlay_channels()
 
     def _config_channel_to_model(self, channel_name):
         if not channel_name:
@@ -2106,6 +2108,7 @@ class MainWindow(QMainWindow):
         self._overlay_type_counters.clear()
         self._overlay_checkboxes = {}
         self._overlay_edit_buttons = {}
+        self._invalidate_active_overlay_channels()
 
     def _replace_math_channels(self, math_channels):
         self._telemetry_data.clear_derived_channels()
@@ -2209,6 +2212,50 @@ class MainWindow(QMainWindow):
         mapped = self._channel_map.get(channel_name)
         return mapped in self._telemetry_data.channels if mapped else False
 
+    def _invalidate_active_overlay_channels(self):
+        self._active_overlay_channels = None
+
+    def _active_overlay_channel_names(self):
+        if self._active_overlay_channels is not None:
+            return self._active_overlay_channels
+
+        channels = set()
+        for overlay in self._overlays.values():
+            if not overlay.enabled:
+                continue
+            if overlay.type == "logo":
+                continue
+
+            if overlay.type == "gg":
+                candidates = (
+                    self._resolve_channel_name(overlay.channel, overlay.default_channel_key),
+                    self._resolve_channel_name(overlay.channel_y, overlay.default_channel_y_key),
+                )
+            elif overlay.type == "input_hud":
+                candidates = (
+                    self._resolve_channel_name(
+                        getattr(overlay, "input_hud_throttle_channel", "Throttle"),
+                        "Throttle",
+                    ),
+                    self._resolve_channel_name(
+                        getattr(overlay, "input_hud_brake_channel", "Brake"),
+                        "Brake",
+                    ),
+                    self._resolve_channel_name(
+                        getattr(overlay, "input_hud_steering_channel", "Steering"),
+                        "Steering",
+                    ),
+                )
+            else:
+                candidates = (
+                    self._resolve_channel_name(overlay.channel, overlay.default_channel_key),
+                )
+
+            channels.update(channel for channel in candidates if channel)
+
+        self._active_overlay_channels = frozenset(channels)
+        return self._active_overlay_channels
+
     def _value_for_mapped_channel(self, values, channel_or_key, fallback_key):
         channel = channel_or_key
         if channel not in values:
@@ -2251,6 +2298,26 @@ class MainWindow(QMainWindow):
             return default
         return default if value is None else value
 
+    def _values_for_channel_at_times(self, channel_name, sample_times, default=0.0):
+        if self._telemetry_data is None or not channel_name or not sample_times:
+            return [default for _time in sample_times]
+
+        channel = self._telemetry_data.get_channel(channel_name)
+        if channel is None:
+            return [default for _time in sample_times]
+
+        try:
+            time_array = channel.get_time_array()
+        except ValueError:
+            return [default for _time in sample_times]
+
+        if len(time_array) == 0 or len(channel.data) == 0:
+            return [default for _time in sample_times]
+
+        sample_array = np.asarray(sample_times, dtype=float)
+        values = np.interp(sample_array, time_array, channel.data)
+        return [default if value is None else float(value) for value in values]
+
     def _history_times_for_channels(self, channel_names, start_time, end_time):
         times = [float(end_time)]
         if self._telemetry_data is None:
@@ -2274,129 +2341,160 @@ class MainWindow(QMainWindow):
         if self._telemetry_data is None:
             return
 
-        values = self._telemetry_data.get_values_at_time(time)
+        active_channels = self._active_overlay_channel_names()
+        with timed(
+            "overlays.update",
+            overlays=len(self._overlays),
+            channels=len(active_channels),
+            export=for_export,
+        ):
+            values = self._telemetry_data.get_values_at_time(time, active_channels)
 
-        for overlay in self._overlays.values():
-            if not overlay.enabled:
-                continue
+            for overlay in self._overlays.values():
+                if not overlay.enabled:
+                    continue
 
-            if overlay.type == "gauge":
-                channel = overlay.channel
-                if channel is None and overlay.default_channel_key:
-                    channel = self._channel_map.get(overlay.default_channel_key)
-                value = values.get(channel) if channel else None
-                if value is not None:
-                    if for_export:
-                        overlay.widget.set_rpm_immediate(value, frame_time=frame_time)
-                        overlay.widget.set_speed(value)
-                    else:
-                        overlay.widget.set_rpm(value)
-                        overlay.widget.set_speed(value)
+                if overlay.type == "gauge":
+                    channel = overlay.channel
+                    if channel is None and overlay.default_channel_key:
+                        channel = self._channel_map.get(overlay.default_channel_key)
+                    value = values.get(channel) if channel else None
+                    if value is not None:
+                        if for_export:
+                            overlay.widget.set_rpm_immediate(value, frame_time=frame_time)
+                            overlay.widget.set_speed(value)
+                        else:
+                            overlay.widget.set_rpm(value)
+                            overlay.widget.set_speed(value)
 
-            elif overlay.type == "gg":
-                x_channel = self._resolve_channel_name(
-                    overlay.channel, overlay.default_channel_key
-                )
-                y_channel = self._resolve_channel_name(
-                    overlay.channel_y, overlay.default_channel_y_key
-                )
-                if for_export:
-                    start_time = time - overlay.gg_tail_seconds
-                    sample_times = self._history_times_for_channels(
-                        [x_channel, y_channel], start_time, time
+                elif overlay.type == "gg":
+                    x_channel = self._resolve_channel_name(
+                        overlay.channel,
+                        overlay.default_channel_key,
                     )
-                    samples = []
-                    for sample_time in sample_times:
-                        lon_g = self._value_for_channel_at_time(x_channel, sample_time)
-                        lat_g = self._value_for_channel_at_time(y_channel, sample_time)
-                        samples.append(
+                    y_channel = self._resolve_channel_name(
+                        overlay.channel_y,
+                        overlay.default_channel_y_key,
+                    )
+                    if for_export:
+                        start_time = time - overlay.gg_tail_seconds
+                        sample_times = self._history_times_for_channels(
+                            [x_channel, y_channel],
+                            start_time,
+                            time,
+                        )
+                        lon_values = self._values_for_channel_at_times(x_channel, sample_times)
+                        lat_values = self._values_for_channel_at_times(y_channel, sample_times)
+                        samples = [
                             (
                                 sample_time,
                                 apply_gg_transform(lat_g, overlay.gg_y_transform) or 0.0,
                                 apply_gg_transform(lon_g, overlay.gg_x_transform) or 0.0,
                             )
-                        )
-                    overlay.widget.set_history_window(time, samples)
-                else:
-                    lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
-                    lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
-                    lon_g = apply_gg_transform(lon_g, overlay.gg_x_transform)
-                    lat_g = apply_gg_transform(lat_g, overlay.gg_y_transform)
-                    overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
+                            for sample_time, lon_g, lat_g in zip(
+                                sample_times,
+                                lon_values,
+                                lat_values,
+                            )
+                        ]
+                        overlay.widget.set_history_window(time, samples)
+                    else:
+                        lon_g = values.get(x_channel, 0.0) if x_channel else 0.0
+                        lat_g = values.get(y_channel, 0.0) if y_channel else 0.0
+                        lon_g = apply_gg_transform(lon_g, overlay.gg_x_transform)
+                        lat_g = apply_gg_transform(lat_g, overlay.gg_y_transform)
+                        overlay.widget.set_g_values(lat_g or 0.0, lon_g or 0.0, time)
 
-            elif overlay.type == "bar":
-                channel = overlay.channel
-                if channel is None and overlay.default_channel_key:
-                    channel = self._channel_map.get(overlay.default_channel_key)
-                value = values.get(channel, 0.0) if channel else 0.0
-                if value is not None and overlay.bar_max > 1.5 and value <= 1.5:
-                    value *= 100
-                overlay.widget.set_value(value)
+                elif overlay.type == "bar":
+                    channel = overlay.channel
+                    if channel is None and overlay.default_channel_key:
+                        channel = self._channel_map.get(overlay.default_channel_key)
+                    value = values.get(channel, 0.0) if channel else 0.0
+                    if value is not None and overlay.bar_max > 1.5 and value <= 1.5:
+                        value *= 100
+                    overlay.widget.set_value(value)
 
-            elif overlay.type == "input_hud":
-                throttle_ref = getattr(overlay, "input_hud_throttle_channel", "Throttle")
-                brake_ref = getattr(overlay, "input_hud_brake_channel", "Brake")
-                steering_ref = getattr(overlay, "input_hud_steering_channel", "Steering")
-                throttle_channel = (
-                    None
-                    if throttle_ref is None
-                    else self._resolve_channel_name(throttle_ref, "Throttle")
-                )
-                brake_channel = (
-                    None
-                    if brake_ref is None
-                    else self._resolve_channel_name(brake_ref, "Brake")
-                )
-                steering_channel = (
-                    None
-                    if steering_ref is None
-                    else self._resolve_channel_name(steering_ref, "Steering")
-                )
-
-                if for_export:
-                    start_time = time - overlay.input_hud_history_seconds
-                    sample_times = self._history_times_for_channels(
-                        [throttle_channel, brake_channel, steering_channel],
-                        start_time,
-                        time,
+                elif overlay.type == "input_hud":
+                    throttle_ref = getattr(overlay, "input_hud_throttle_channel", "Throttle")
+                    brake_ref = getattr(overlay, "input_hud_brake_channel", "Brake")
+                    steering_ref = getattr(overlay, "input_hud_steering_channel", "Steering")
+                    throttle_channel = (
+                        None
+                        if throttle_ref is None
+                        else self._resolve_channel_name(throttle_ref, "Throttle")
                     )
-                    samples = [
-                        (
-                            sample_time,
-                            self._value_for_channel_at_time(throttle_channel, sample_time),
-                            self._value_for_channel_at_time(brake_channel, sample_time),
-                            self._value_for_channel_at_time(steering_channel, sample_time),
+                    brake_channel = (
+                        None
+                        if brake_ref is None
+                        else self._resolve_channel_name(brake_ref, "Brake")
+                    )
+                    steering_channel = (
+                        None
+                        if steering_ref is None
+                        else self._resolve_channel_name(steering_ref, "Steering")
+                    )
+
+                    if for_export:
+                        start_time = time - overlay.input_hud_history_seconds
+                        sample_times = self._history_times_for_channels(
+                            [throttle_channel, brake_channel, steering_channel],
+                            start_time,
+                            time,
                         )
-                        for sample_time in sample_times
-                    ]
-                    overlay.widget.set_history_window(time, samples)
-                else:
-                    throttle = values.get(throttle_channel, 0.0) if throttle_channel else 0.0
-                    brake = values.get(brake_channel, 0.0) if brake_channel else 0.0
-                    steering = values.get(steering_channel, 0.0) if steering_channel else 0.0
-                    overlay.widget.set_inputs(throttle, brake, steering, time)
+                        throttle_values = self._values_for_channel_at_times(
+                            throttle_channel,
+                            sample_times,
+                        )
+                        brake_values = self._values_for_channel_at_times(
+                            brake_channel,
+                            sample_times,
+                        )
+                        steering_values = self._values_for_channel_at_times(
+                            steering_channel,
+                            sample_times,
+                        )
+                        samples = [
+                            (sample_time, throttle, brake, steering)
+                            for sample_time, throttle, brake, steering in zip(
+                                sample_times,
+                                throttle_values,
+                                brake_values,
+                                steering_values,
+                            )
+                        ]
+                        overlay.widget.set_history_window(time, samples)
+                    else:
+                        throttle = values.get(throttle_channel, 0.0) if throttle_channel else 0.0
+                        brake = values.get(brake_channel, 0.0) if brake_channel else 0.0
+                        steering = values.get(steering_channel, 0.0) if steering_channel else 0.0
+                        overlay.widget.set_inputs(throttle, brake, steering, time)
 
-            elif overlay.type == "text":
-                channel = self._resolve_channel_name(overlay.channel, overlay.default_channel_key)
-                value = values.get(channel) if channel else None
-                if for_export:
-                    start_time = time - overlay.text_history_seconds
-                    sample_times = self._history_times_for_channels([channel], start_time, time)
-                    samples = [
-                        (sample_time, self._value_for_channel_at_time(channel, sample_time, None))
-                        for sample_time in sample_times
-                    ]
-                    overlay.widget.set_history_window(time, value, samples, resize=False)
-                else:
-                    overlay.widget.set_value(value, time)
+                elif overlay.type == "text":
+                    channel = self._resolve_channel_name(
+                        overlay.channel,
+                        overlay.default_channel_key,
+                    )
+                    value = values.get(channel) if channel else None
+                    if for_export:
+                        start_time = time - overlay.text_history_seconds
+                        sample_times = self._history_times_for_channels([channel], start_time, time)
+                        sample_values = self._values_for_channel_at_times(
+                            channel,
+                            sample_times,
+                            default=None,
+                        )
+                        samples = list(zip(sample_times, sample_values))
+                        overlay.widget.set_history_window(time, value, samples, resize=False)
+                    else:
+                        overlay.widget.set_value(value, time)
 
-            elif overlay.type == "gps":
-                channel = overlay.channel
-                if channel is None and overlay.default_channel_key:
-                    channel = self._channel_map.get(overlay.default_channel_key)
-                value = values.get(channel) if channel else None
-                overlay.widget.set_speed(value)
-                overlay.widget.set_current_time(time)
+                elif overlay.type == "gps":
+                    channel = overlay.channel
+                    if channel is None and overlay.default_channel_key:
+                        channel = self._channel_map.get(overlay.default_channel_key)
+                    value = values.get(channel) if channel else None
+                    overlay.widget.set_speed(value)
+                    overlay.widget.set_current_time(time)
 
     def _on_channel_toggled(self, name, state):
         if state == Qt.CheckState.Checked.value:
@@ -2426,6 +2524,7 @@ class MainWindow(QMainWindow):
             return
         overlay.enabled = state == Qt.CheckState.Checked.value
         overlay.widget.setVisible(overlay.enabled)
+        self._invalidate_active_overlay_channels()
         self._video_player.refresh_overlay_visibility()
         if key in self._overlay_edit_buttons:
             self._overlay_edit_buttons[key].setEnabled(True)
@@ -2473,6 +2572,7 @@ class MainWindow(QMainWindow):
         overlay = self._overlays.get(self._edit_overlay_key)
         if overlay is None:
             return
+        self._invalidate_active_overlay_channels()
         checkbox = self._overlay_checkboxes.get(self._edit_overlay_key)
         button = self._overlay_edit_buttons.get(self._edit_overlay_key)
         if checkbox:
@@ -2522,9 +2622,7 @@ class MainWindow(QMainWindow):
         self._populate_channel_checkboxes([])
         self._settings_panel.set_channels([])
         self._math_channel_button.setEnabled(False)
-        self._math_channel_button.setToolTip(
-            "Parse telemetry data before creating math channels."
-        )
+        self._math_channel_button.setToolTip("Parse telemetry data before creating math channels.")
         self._update_info_panel()
         self._update_status()
 
@@ -2598,9 +2696,7 @@ class MainWindow(QMainWindow):
 
         skipped_channels = self._telemetry_data.skipped_channels
         if skipped_channels:
-            preview = "\n".join(
-                f"- {name}: {reason}" for name, reason in skipped_channels[:8]
-            )
+            preview = "\n".join(f"- {name}: {reason}" for name, reason in skipped_channels[:8])
             extra = ""
             if len(skipped_channels) > 8:
                 extra = f"\n- ...and {len(skipped_channels) - 8} more"
@@ -2670,6 +2766,7 @@ class MainWindow(QMainWindow):
     def _map_channels(self):
         self._channel_map = {}
         if self._telemetry_data is None:
+            self._invalidate_active_overlay_channels()
             return
         available = self._telemetry_data.get_channel_names()
         self._all_channel_names = sorted(available, key=lambda v: v.lower())
@@ -2709,6 +2806,7 @@ class MainWindow(QMainWindow):
             match = self._find_channel_by_patterns(patterns)
             if match:
                 self._channel_map[key] = match
+        self._invalidate_active_overlay_channels()
 
     def _find_channel_by_patterns(self, patterns):
         lower_map = {name.lower(): name for name in self._all_channel_names}
@@ -2765,6 +2863,7 @@ class MainWindow(QMainWindow):
                     self._overlay_checkboxes[overlay.key].setEnabled(False)
                 if overlay.key in self._overlay_edit_buttons:
                     self._overlay_edit_buttons[overlay.key].setEnabled(True)
+        self._invalidate_active_overlay_channels()
 
     def _populate_channel_checkboxes(self, channel_names):
         self._all_channel_names = sorted(channel_names, key=lambda v: v.lower())

@@ -57,6 +57,22 @@ class SyncSelectionClampTest(unittest.TestCase):
         self.assertAlmostEqual(moved[0][0], 70.0)
         self.assertAlmostEqual(moved[0][1], 100.0)
 
+    def test_multi_plot_flushes_coalesced_selection_on_drag_finish(self):
+        plot = MultiChannelPlot()
+        plot.add_channel("Speed", np.arange(101, dtype=float), np.linspace(0.0, 100.0, 101))
+        plot.add_channel("RPM", np.arange(101, dtype=float), np.linspace(0.0, 100.0, 101))
+        plot.set_selection_window(0.0, 30.0)
+
+        plot._on_selection_moved(40.0, 70.0)
+        follower = plot.get_channel_plot("RPM")
+        self.assertNotEqual(tuple(follower._selection_region.getRegion()), (40.0, 70.0))
+
+        plot._on_master_drag_finished()
+
+        start, end = follower._selection_region.getRegion()
+        self.assertAlmostEqual(start, 40.0)
+        self.assertAlmostEqual(end, 70.0)
+
 
 if __name__ == "__main__":
     unittest.main()

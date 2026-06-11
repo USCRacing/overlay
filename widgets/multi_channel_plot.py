@@ -2,8 +2,9 @@ import numpy as np
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QElapsedTimer
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 
-from .channel_plot import ChannelPlot, visible_finite_min_max
+from .channel_plot import ChannelPlot
 import utils.theme as T
+from utils.perf import timed
 
 
 DEFAULT_VIEW_SECONDS = 60.0
@@ -42,6 +43,17 @@ class MultiChannelPlot(QWidget):
         self._nudge_key = None
         self._nudge_shift = False
         self._nudge_elapsed = QElapsedTimer()
+        self._zoom_timer = QTimer(self)
+        self._zoom_timer.setSingleShot(True)
+        self._zoom_timer.setInterval(16)
+        self._zoom_timer.timeout.connect(self._apply_pending_zoom)
+        self._pending_zoom_delta = 0
+        self._pending_zoom_anchor = None
+        self._selection_sync_timer = QTimer(self)
+        self._selection_sync_timer.setSingleShot(True)
+        self._selection_sync_timer.setInterval(16)
+        self._selection_sync_timer.timeout.connect(self._flush_follower_selection)
+        self._pending_follower_selection = None
         self._setup_ui()
 
     def _setup_ui(self):
@@ -87,7 +99,7 @@ class MultiChannelPlot(QWidget):
             self._master_plot = plot
             plot.selection_moved.connect(self._on_selection_moved)
             plot.selection_drag_started.connect(self.selection_drag_started.emit)
-            plot.selection_drag_finished.connect(self.selection_drag_finished.emit)
+            plot.selection_drag_finished.connect(self._on_master_drag_finished)
 
         self._channel_plots[name] = plot
         self.scroll_layout.insertWidget(self.scroll_layout.count() - 1, plot)
@@ -107,8 +119,6 @@ class MultiChannelPlot(QWidget):
             plot.set_selection_window(self._window_start, self._window_end, emit=False)
         plot.set_current_time(self._current_time)
 
-        self._update_y_ranges()
-
     def remove_channel(self, name):
         if name in self._channel_plots:
             plot = self._channel_plots.pop(name)
@@ -124,9 +134,7 @@ class MultiChannelPlot(QWidget):
                     self._master_plot.selection_drag_started.connect(
                         self.selection_drag_started.emit
                     )
-                    self._master_plot.selection_drag_finished.connect(
-                        self.selection_drag_finished.emit
-                    )
+                    self._master_plot.selection_drag_finished.connect(self._on_master_drag_finished)
                     for other_plot in self._channel_plots.values():
                         if other_plot != self._master_plot:
                             other_plot.link_x_axis(self._master_plot)
@@ -162,6 +170,9 @@ class MultiChannelPlot(QWidget):
         return self._window_start, self._window_end
 
     def set_selection_window(self, start, end, emit=False):
+        self._pending_follower_selection = None
+        if self._selection_sync_timer.isActive():
+            self._selection_sync_timer.stop()
         actual_start = start
         actual_end = end
         if self._master_plot is not None:
@@ -200,6 +211,11 @@ class MultiChannelPlot(QWidget):
         return len(self._channel_plots)
 
     def clear_all(self):
+        self._zoom_timer.stop()
+        self._selection_sync_timer.stop()
+        self._pending_zoom_delta = 0
+        self._pending_zoom_anchor = None
+        self._pending_follower_selection = None
         for name in list(self._channel_plots.keys()):
             self.remove_channel(name)
         self._current_time = 0.0
@@ -216,31 +232,18 @@ class MultiChannelPlot(QWidget):
             if name in self._channel_plots:
                 self._channel_plots[name].set_color(color)
 
-    def _update_y_ranges(self):
-        for name, plot in self._channel_plots.items():
-            data = plot.channel_data()
-            time_array = None
-            if hasattr(plot, "_time_array"):
-                time_array = plot._time_array
-
-            y_bounds = visible_finite_min_max(data, time_array, self._view_start, self._view_end)
-            if y_bounds is None:
-                continue
-
-            y_min, y_max = y_bounds
-            margin = (y_max - y_min) * 0.1 if y_max != y_min else 1.0
-            plot.set_y_range(y_min - margin, y_max + margin)
-
     def _on_time_clicked(self, time):
         self.time_clicked.emit(time)
 
     def _on_selection_moved(self, start_time, end_time):
         self._window_start = start_time
         self._window_end = end_time
-        for plot in self._channel_plots.values():
-            if plot != self._master_plot:
-                plot.set_selection_window(start_time, end_time, emit=False)
+        self._schedule_follower_selection(start_time, end_time)
         self.selection_window_moved.emit(start_time, end_time)
+
+    def _on_master_drag_finished(self):
+        self._flush_follower_selection()
+        self.selection_drag_finished.emit()
 
     @staticmethod
     def _nudge_step_for_elapsed(elapsed_seconds, shift_mode):
@@ -307,11 +310,20 @@ class MultiChannelPlot(QWidget):
 
     def _apply_view_window(self):
         self._clamp_view_to_bounds()
-        for plot in self._channel_plots.values():
-            plot.set_window(self._view_start, self._view_end)
-        self._update_y_ranges()
+        with timed(
+            "multi_plot.apply_view",
+            channels=len(self._channel_plots),
+            start=f"{self._view_start:.3f}",
+            end=f"{self._view_end:.3f}",
+        ):
+            for plot in self._channel_plots.values():
+                plot.set_window(
+                    self._view_start,
+                    self._view_end,
+                    update_x=(self._master_plot is None or plot == self._master_plot),
+                )
 
-    def _zoom_view(self, direction, anchor_time=None):
+    def _zoom_view(self, wheel_steps, anchor_time=None):
         if self._data_min is None or self._data_max is None:
             return
         current_span = self._view_end - self._view_start
@@ -319,7 +331,7 @@ class MultiChannelPlot(QWidget):
         if current_span <= 0 or total_span <= 0:
             return
 
-        factor = WHEEL_ZOOM_FACTOR if direction > 0 else 1.0 / WHEEL_ZOOM_FACTOR
+        factor = WHEEL_ZOOM_FACTOR**wheel_steps
         new_span = current_span * factor
         new_span = max(MIN_VIEW_SECONDS, min(total_span, new_span))
 
@@ -332,6 +344,39 @@ class MultiChannelPlot(QWidget):
         self._view_start = anchor_time - new_span * anchor_ratio
         self._view_end = self._view_start + new_span
         self._apply_view_window()
+
+    def _queue_zoom(self, delta, anchor_time):
+        self._pending_zoom_delta += delta
+        self._pending_zoom_anchor = anchor_time
+        if not self._zoom_timer.isActive():
+            self._zoom_timer.start()
+
+    def _apply_pending_zoom(self):
+        delta = self._pending_zoom_delta
+        anchor = self._pending_zoom_anchor
+        self._pending_zoom_delta = 0
+        self._pending_zoom_anchor = None
+        if delta == 0:
+            return
+        wheel_steps = delta / 120.0
+        if abs(wheel_steps) < 0.1:
+            wheel_steps = 1.0 if delta > 0 else -1.0
+        wheel_steps = max(-12.0, min(12.0, wheel_steps))
+        self._zoom_view(wheel_steps, anchor)
+
+    def _schedule_follower_selection(self, start_time, end_time):
+        self._pending_follower_selection = (start_time, end_time)
+        if not self._selection_sync_timer.isActive():
+            self._selection_sync_timer.start()
+
+    def _flush_follower_selection(self):
+        if self._pending_follower_selection is None:
+            return
+        start_time, end_time = self._pending_follower_selection
+        self._pending_follower_selection = None
+        for plot in self._channel_plots.values():
+            if plot != self._master_plot:
+                plot.set_selection_window(start_time, end_time, emit=False)
 
     def _wheel_anchor_time(self, event, source_widget):
         if not hasattr(event, "position"):
@@ -397,7 +442,7 @@ class MultiChannelPlot(QWidget):
             self.setFocus(Qt.FocusReason.MouseFocusReason)
             delta = a1.angleDelta().y()
             if delta != 0:
-                self._zoom_view(delta, self._wheel_anchor_time(a1, a0))
+                self._queue_zoom(delta, self._wheel_anchor_time(a1, a0))
                 a1.accept()
                 return True
         return super().eventFilter(a0, a1)

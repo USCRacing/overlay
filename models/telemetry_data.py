@@ -134,12 +134,19 @@ class TelemetryData:
         self._derived_channel_names.clear()
         self._derived_channel_definitions.clear()
 
-    def get_values_at_time(self, time):
+    def get_values_at_time(self, time, channel_names=None):
         values = {}
-        for name, channel in self._channels.items():
+        if channel_names is None:
+            channel_items = self._channels.items()
+        else:
+            channel_items = (
+                (name, self._channels.get(name)) for name in channel_names if name in self._channels
+            )
+
+        for name, channel in channel_items:
             try:
                 values[name] = channel.get_value_at_time(time)
-            except ValueError:
+            except (AttributeError, ValueError):
                 values[name] = None
         return values
 
