@@ -7,7 +7,8 @@ from pathlib import Path
 from PyQt6.QtGui import QColor
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = {1, 2}
 DEFAULT_SETUP_PATH = (
     Path(__file__).resolve().parent.parent / "config" / "default_overlay_setup.json"
 )
@@ -58,7 +59,7 @@ def validate_setup(data):
     if not isinstance(data, dict):
         raise OverlaySetupError("Setup file must contain a JSON object.")
     version = data.get("schema_version")
-    if version != SCHEMA_VERSION:
+    if version not in SUPPORTED_SCHEMA_VERSIONS:
         raise OverlaySetupError(f"Unsupported setup schema version: {version}")
     overlays = data.get("overlays", [])
     if not isinstance(overlays, list):
@@ -147,13 +148,18 @@ def title_for_type(overlay_type):
 
 def overlay_to_dict(overlay, video_player=None, include_asset=True):
     proxy = video_player.get_overlay_proxy(overlay.key) if video_player is not None else None
-    position = None
-    scale = 1.0
+    geometry = None
     opacity = 1.0
+    if video_player is not None:
+        current_geometry = video_player.get_overlay_geometry(overlay.key)
+        if current_geometry is not None:
+            geometry = {
+                "x": float(current_geometry["x"]),
+                "y": float(current_geometry["y"]),
+                "width": float(current_geometry["width"]),
+                "height": float(current_geometry["height"]),
+            }
     if proxy is not None:
-        pos = proxy.pos()
-        position = {"x": float(pos.x()), "y": float(pos.y())}
-        scale = float(proxy.scale())
         opacity = float(proxy.opacity())
 
     data = {
@@ -161,8 +167,7 @@ def overlay_to_dict(overlay, video_player=None, include_asset=True):
         "type": overlay.type,
         "title": overlay.title,
         "enabled": bool(overlay.enabled),
-        "position": position,
-        "scale": scale,
+        "geometry": geometry,
         "opacity": opacity,
         "channels": channels_to_dict(overlay),
         "placement": {
@@ -318,6 +323,7 @@ def setup_from_state(
 
     setup = {
         "schema_version": SCHEMA_VERSION,
+        "canvas": canvas_to_dict(video_player),
         "math_channels": math_channels,
         "overlays": overlay_items,
         "assets": assets,
@@ -329,3 +335,14 @@ def setup_from_state(
             "opacity": float(opacity),
         }
     return setup
+
+
+def canvas_to_dict(video_player):
+    if video_player is None:
+        return {"space": "source_video", "width": 0, "height": 0}
+    size = video_player.get_source_video_size()
+    return {
+        "space": "source_video",
+        "width": float(size.width()),
+        "height": float(size.height()),
+    }

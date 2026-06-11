@@ -116,9 +116,9 @@ def _emit_progress(progress_callback, emitted_frames, total_frames):
 
 def build_overlay_snapshot(overlays, video_player):
     items = []
-    bounds = video_player.get_video_scene_rect()
-    preview_width = max(1.0, bounds.width())
-    preview_height = max(1.0, bounds.height())
+    source_size = video_player.get_source_video_size()
+    source_width = max(1.0, source_size.width())
+    source_height = max(1.0, source_size.height())
     for overlay in overlays.values():
         if not overlay.enabled or not overlay.widget.isVisible():
             continue
@@ -129,23 +129,16 @@ def build_overlay_snapshot(overlays, video_player):
         size = widget.size() if widget.size().isValid() else widget.sizeHint()
         widget_width = max(1.0, size.width())
         widget_height = max(1.0, size.height())
-        scale = max(0.01, proxy.scale())
-        preview_widget_width = widget_width * scale
-        preview_widget_height = widget_height * scale
-        available_w = max(1.0, preview_width - preview_widget_width)
-        available_h = max(1.0, preview_height - preview_widget_height)
-        pos = proxy.pos()
-
-        x = (pos.x() - bounds.left()) / available_w
-        y = (pos.y() - bounds.top()) / available_h
+        geometry = video_player.get_overlay_geometry(overlay.key)
+        if geometry is None:
+            continue
         items.append(
             {
                 "overlay": overlay,
                 "widget": widget,
-                "pos_norm": (max(0.0, min(1.0, x)), max(0.0, min(1.0, y))),
-                "scale": scale,
+                "geometry": geometry,
                 "opacity": proxy.opacity(),
-                "preview_size": (preview_width, preview_height),
+                "source_size": (source_width, source_height),
                 "widget_size": (widget_width, widget_height),
             }
         )
@@ -195,16 +188,17 @@ def compose_overlay_frame(
 
 
 def mapped_overlay_rect(item, target_width, target_height):
-    norm_x, norm_y = item["pos_norm"]
-    scale = item["scale"]
-    preview_width, preview_height = item["preview_size"]
+    geometry = item["geometry"]
+    source_width, source_height = item["source_size"]
     widget_width, widget_height = item["widget_size"]
-    render_scale_x = max(0.01, scale * target_width / max(1.0, preview_width))
-    render_scale_y = max(0.01, scale * target_height / max(1.0, preview_height))
-    mapped_width = widget_width * render_scale_x
-    mapped_height = widget_height * render_scale_y
-    mapped_x = norm_x * max(0.0, target_width - mapped_width)
-    mapped_y = norm_y * max(0.0, target_height - mapped_height)
+    scale_x = target_width / max(1.0, source_width)
+    scale_y = target_height / max(1.0, source_height)
+    mapped_x = float(geometry.get("x", 0.0)) * scale_x
+    mapped_y = float(geometry.get("y", 0.0)) * scale_y
+    mapped_width = float(geometry.get("width", widget_width)) * scale_x
+    mapped_height = float(geometry.get("height", widget_height)) * scale_y
+    render_scale_x = max(0.01, mapped_width / max(1.0, widget_width))
+    render_scale_y = max(0.01, mapped_height / max(1.0, widget_height))
     return (
         mapped_x,
         mapped_y,

@@ -256,21 +256,74 @@ class SettingsPanel(QWidget):
         self._enabled_checkbox.stateChanged.connect(self._on_enabled_changed)
         layout.addWidget(self._enabled_checkbox)
 
-        self._x_slider = self._create_slider("X Position", 0, 100, 0)
+        self._x_slider = self._create_slider(
+            "X Position",
+            0,
+            1000,
+            0,
+            suffix="",
+            value_formatter=lambda value: f"{value / 10:.1f}%",
+        )
         layout.addLayout(self._x_slider[0])
-        self._x_slider[1].valueChanged.connect(self._on_position_changed)
+        self._x_slider[1].valueChanged.connect(self._on_geometry_slider_changed)
 
-        self._y_slider = self._create_slider("Y Position", 0, 100, 0)
+        self._y_slider = self._create_slider(
+            "Y Position",
+            0,
+            1000,
+            0,
+            suffix="",
+            value_formatter=lambda value: f"{value / 10:.1f}%",
+        )
         layout.addLayout(self._y_slider[0])
-        self._y_slider[1].valueChanged.connect(self._on_position_changed)
-
-        self._position_pixels_label = QLabel("0 px, 0 px")
-        self._position_pixels_label.setStyleSheet(f"color: {T.TEXT_MUTED}; font-size: 10px;")
-        layout.addWidget(self._position_pixels_label)
+        self._y_slider[1].valueChanged.connect(self._on_geometry_slider_changed)
 
         self._scale_slider = self._create_slider("Scale", 10, 200, 100)
         layout.addLayout(self._scale_slider[0])
-        self._scale_slider[1].valueChanged.connect(self._on_scale_changed)
+        self._scale_slider[1].valueChanged.connect(self._on_geometry_slider_changed)
+
+        self._geometry_summary_label = QLabel("X 0 px | Y 0 px | 1 x 1 px")
+        self._geometry_summary_label.setStyleSheet(
+            f"color: {T.TEXT_MUTED}; font-size: 10px; background: transparent;"
+        )
+        layout.addWidget(self._geometry_summary_label)
+
+        self._geometry_more_button = QPushButton("More")
+        self._geometry_more_button.setCheckable(True)
+        self._geometry_more_button.setFixedHeight(T.CONTROL_HEIGHT_SM)
+        self._set_button_icon(self._geometry_more_button, "fa5s.chevron-down")
+        self._geometry_more_button.clicked.connect(self._on_geometry_more_toggled)
+        layout.addWidget(self._geometry_more_button)
+
+        self._geometry_more_widget = QWidget()
+        self._geometry_more_widget.setStyleSheet("background: transparent;")
+        geometry_more_layout = QVBoxLayout(self._geometry_more_widget)
+        geometry_more_layout.setContentsMargins(0, 0, 0, 0)
+        geometry_more_layout.setSpacing(8)
+
+        position_row, self._x_spin, self._y_spin = self._make_range_row(
+            "X",
+            "Y",
+            spin_cls=NoWheelSpinBox,
+            min_range=(0, 100000),
+            suffix=" px",
+            spin_width=92,
+            value_changed=self._on_geometry_changed,
+        )
+        geometry_more_layout.addLayout(position_row)
+
+        size_row, self._width_spin, self._height_spin = self._make_range_row(
+            "W",
+            "H",
+            spin_cls=NoWheelSpinBox,
+            min_range=(1, 100000),
+            suffix=" px",
+            spin_width=92,
+            value_changed=self._on_geometry_changed,
+        )
+        geometry_more_layout.addLayout(size_row)
+        self._geometry_more_widget.hide()
+        layout.addWidget(self._geometry_more_widget)
 
         self._opacity_slider = self._create_slider("Opacity", 0, 100, 100)
         layout.addLayout(self._opacity_slider[0])
@@ -821,18 +874,36 @@ class SettingsPanel(QWidget):
             self._overlay.set_enabled(state == Qt.CheckState.Checked.value)
             self.overlay_updated.emit()
 
-    def _on_position_changed(self):
+    def _on_geometry_slider_changed(self):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_position(
-                self._x_slider[1].value() / 100.0, self._y_slider[1].value() / 100.0
+            geometry = self._geometry_from_sliders()
+            self._overlay.set_geometry(
+                geometry["x"],
+                geometry["y"],
+                geometry["width"],
+                geometry["height"],
             )
-            self._update_position_pixels()
+            self.refresh_position()
             self.overlay_updated.emit()
 
-    def _on_scale_changed(self, value):
+    def _on_geometry_changed(self):
         if self._overlay and not self._updating_ui:
-            self._overlay.set_scale(value / 100.0)
+            self._overlay.set_geometry(
+                self._x_spin.value(),
+                self._y_spin.value(),
+                self._width_spin.value(),
+                self._height_spin.value(),
+            )
+            self.refresh_position()
             self.overlay_updated.emit()
+
+    def _on_geometry_more_toggled(self, checked):
+        self._geometry_more_widget.setVisible(checked)
+        self._geometry_more_button.setText("Less" if checked else "More")
+        self._set_button_icon(
+            self._geometry_more_button,
+            "fa5s.chevron-up" if checked else "fa5s.chevron-down",
+        )
 
     def _on_opacity_changed(self, value):
         if self._overlay and not self._updating_ui:
@@ -983,6 +1054,9 @@ class SettingsPanel(QWidget):
     def _on_bar_size_changed(self, _value):
         if self._overlay and not self._updating_ui:
             self._overlay.set_bar_size(self._bar_width_spin.value(), self._bar_height_spin.value())
+            self._set_overlay_geometry_size(
+                self._bar_width_spin.value(), self._bar_height_spin.value()
+            )
             self.overlay_updated.emit()
 
     def _on_bar_value_format_changed(self, text):
@@ -1032,8 +1106,13 @@ class SettingsPanel(QWidget):
             self._logo_path_label.setText(path)
             self._updating_ui = True
             try:
-                self._logo_width_spin.setValue(getattr(self._overlay, "logo_width", 180))
-                self._logo_height_spin.setValue(getattr(self._overlay, "logo_height", 100))
+                geometry = getattr(self._overlay, "geometry", {})
+                self._logo_width_spin.setValue(
+                    int(round(geometry.get("width", getattr(self._overlay, "logo_width", 180))))
+                )
+                self._logo_height_spin.setValue(
+                    int(round(geometry.get("height", getattr(self._overlay, "logo_height", 100))))
+                )
             finally:
                 self._updating_ui = False
             self.overlay_updated.emit()
@@ -1041,6 +1120,9 @@ class SettingsPanel(QWidget):
     def _on_logo_size_changed(self, _value):
         if self._overlay and not self._updating_ui:
             self._overlay.set_logo_size(
+                self._logo_width_spin.value(), self._logo_height_spin.value()
+            )
+            self._set_overlay_geometry_size(
                 self._logo_width_spin.value(), self._logo_height_spin.value()
             )
             self.overlay_updated.emit()
@@ -1267,12 +1349,8 @@ class SettingsPanel(QWidget):
         try:
             if overlay:
                 self._enabled_checkbox.setChecked(getattr(overlay, "enabled", True))
-                pos = getattr(overlay, "position", (0, 0))
-                self._x_slider[1].setValue(int(pos[0] * 100))
-                self._y_slider[1].setValue(int(pos[1] * 100))
-                self._scale_slider[1].setValue(int(getattr(overlay, "scale", 1.0) * 100))
+                self._sync_geometry_fields(overlay)
                 self._opacity_slider[1].setValue(int(getattr(overlay, "opacity", 1.0) * 100))
-                self._update_position_pixels()
 
                 self._bg_override_checkbox.setChecked(
                     getattr(overlay, "background_override", False)
@@ -1378,8 +1456,13 @@ class SettingsPanel(QWidget):
                     self._bar_orientation_combo.setCurrentText(
                         getattr(overlay, "bar_orientation", "vertical")
                     )
-                    self._bar_width_spin.setValue(getattr(overlay, "bar_width", 90))
-                    self._bar_height_spin.setValue(getattr(overlay, "bar_height", 110))
+                    geometry = getattr(overlay, "geometry", {})
+                    self._bar_width_spin.setValue(
+                        int(round(geometry.get("width", getattr(overlay, "bar_width", 90))))
+                    )
+                    self._bar_height_spin.setValue(
+                        int(round(geometry.get("height", getattr(overlay, "bar_height", 110))))
+                    )
                     self._bar_min_spin.setValue(getattr(overlay, "bar_min", 0.0))
                     self._bar_max_spin.setValue(getattr(overlay, "bar_max", 100.0))
                     self._bar_label_input.setText(getattr(overlay, "bar_label", ""))
@@ -1397,8 +1480,13 @@ class SettingsPanel(QWidget):
                 if overlay_type == "logo":
                     logo_path = getattr(overlay, "logo_path", "")
                     self._logo_path_label.setText(logo_path if logo_path else "No logo selected")
-                    self._logo_width_spin.setValue(getattr(overlay, "logo_width", 180))
-                    self._logo_height_spin.setValue(getattr(overlay, "logo_height", 100))
+                    geometry = getattr(overlay, "geometry", {})
+                    self._logo_width_spin.setValue(
+                        int(round(geometry.get("width", getattr(overlay, "logo_width", 180))))
+                    )
+                    self._logo_height_spin.setValue(
+                        int(round(geometry.get("height", getattr(overlay, "logo_height", 100))))
+                    )
 
                 if is_input_hud:
                     self._input_hud_steering_range_spin.setValue(
@@ -1512,12 +1600,95 @@ class SettingsPanel(QWidget):
         finally:
             self._updating_ui = was_updating
 
+    def _geometry_from_sliders(self):
+        geometry = getattr(
+            self._overlay,
+            "geometry",
+            {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0},
+        )
+        canvas_width, canvas_height = getattr(self._overlay, "canvas_size", (1.0, 1.0))
+        intrinsic_width, intrinsic_height = getattr(
+            self._overlay,
+            "intrinsic_size",
+            (geometry.get("width", 1.0), geometry.get("height", 1.0)),
+        )
+        scale = self._scale_slider[1].value() / 100.0
+        width = min(max(1.0, intrinsic_width * scale), max(1.0, canvas_width))
+        height = min(max(1.0, intrinsic_height * scale), max(1.0, canvas_height))
+        available_w = max(0.0, canvas_width - width)
+        available_h = max(0.0, canvas_height - height)
+        x = available_w * (self._x_slider[1].value() / 1000.0)
+        y = available_h * (self._y_slider[1].value() / 1000.0)
+        return {"x": x, "y": y, "width": width, "height": height}
+
+    def _slider_values_from_geometry(self, overlay, geometry):
+        canvas_width, canvas_height = getattr(overlay, "canvas_size", (1.0, 1.0))
+        intrinsic_width, intrinsic_height = getattr(
+            overlay,
+            "intrinsic_size",
+            (geometry.get("width", 1.0), geometry.get("height", 1.0)),
+        )
+        available_w = max(1.0, canvas_width - geometry["width"])
+        available_h = max(1.0, canvas_height - geometry["height"])
+        x_value = int(round(max(0.0, min(1.0, geometry["x"] / available_w)) * 1000))
+        y_value = int(round(max(0.0, min(1.0, geometry["y"] / available_h)) * 1000))
+        scale_x = geometry["width"] / max(1.0, intrinsic_width)
+        scale_y = geometry["height"] / max(1.0, intrinsic_height)
+        scale_value = int(round(max(0.1, min(2.0, (scale_x + scale_y) / 2.0)) * 100))
+        return x_value, y_value, scale_value
+
+    def _sync_geometry_fields(self, overlay=None):
+        overlay = overlay or self._overlay
+        if not overlay:
+            return
+        geometry = getattr(overlay, "geometry", None)
+        if not geometry:
+            return
+        canvas_width, canvas_height = getattr(overlay, "canvas_size", (100000, 100000))
+        max_x = max(0, int(canvas_width))
+        max_y = max(0, int(canvas_height))
+        self._x_spin.setRange(0, max_x)
+        self._y_spin.setRange(0, max_y)
+        self._width_spin.setRange(1, max(1, int(canvas_width)))
+        self._height_spin.setRange(1, max(1, int(canvas_height)))
+        self._x_spin.setValue(int(round(geometry["x"])))
+        self._y_spin.setValue(int(round(geometry["y"])))
+        self._width_spin.setValue(int(round(geometry["width"])))
+        self._height_spin.setValue(int(round(geometry["height"])))
+        x_value, y_value, scale_value = self._slider_values_from_geometry(overlay, geometry)
+        self._x_slider[1].setValue(x_value)
+        self._y_slider[1].setValue(y_value)
+        self._scale_slider[1].setValue(scale_value)
+        self._geometry_summary_label.setText(
+            f"X {int(round(geometry['x']))} px | Y {int(round(geometry['y']))} px | "
+            f"{int(round(geometry['width']))} x {int(round(geometry['height']))} px"
+        )
+        overlay_type = getattr(overlay, "overlay_type", "")
+        if overlay_type == "bar":
+            self._bar_width_spin.setValue(int(round(geometry["width"])))
+            self._bar_height_spin.setValue(int(round(geometry["height"])))
+        if overlay_type == "logo":
+            self._logo_width_spin.setValue(int(round(geometry["width"])))
+            self._logo_height_spin.setValue(int(round(geometry["height"])))
+
+    def _set_overlay_geometry_size(self, width, height):
+        if not self._overlay:
+            return
+        geometry = getattr(self._overlay, "geometry", None)
+        if not geometry:
+            return
+        self._overlay.set_geometry(geometry["x"], geometry["y"], width, height)
+        self._update_position_pixels()
+
     def _update_position_pixels(self):
         if not self._overlay:
             return
-        pos = getattr(self._overlay, "position_pixels", None)
-        if pos:
-            self._position_pixels_label.setText(f"Position: {int(pos[0])} px, {int(pos[1])} px")
+        was_updating = self._updating_ui
+        self._updating_ui = True
+        try:
+            self._sync_geometry_fields()
+        finally:
+            self._updating_ui = was_updating
 
     def refresh_position(self):
         self._update_position_pixels()
