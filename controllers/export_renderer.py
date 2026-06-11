@@ -3,6 +3,8 @@ import math
 import subprocess
 from PyQt6.QtGui import QImage, QPainter
 
+from utils.perf import timed
+
 
 class ExportError(RuntimeError):
     pass
@@ -303,7 +305,9 @@ def render_export(
         "-pix_fmt",
         "yuv420p",
         "-preset",
-        "medium",
+        "fast",
+        "-threads",
+        "0",
     ]
 
     if quality == "1080p":
@@ -361,12 +365,13 @@ def render_export(
 
             frame_time = start_time + (frame_idx / fps)
             if compose_frame_callback:
-                frame_bytes = compose_frame_callback(
-                    frame_bytes,
-                    frame_time,
-                    target_width,
-                    target_height,
-                )
+                with timed("export.compose_frame", frame=frame_idx):
+                    frame_bytes = compose_frame_callback(
+                        frame_bytes,
+                        frame_time,
+                        target_width,
+                        target_height,
+                    )
             if should_cancel and should_cancel():
                 cancelled = True
                 break

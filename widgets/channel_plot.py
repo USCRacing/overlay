@@ -7,10 +7,15 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
 
 import utils.theme as T
+from utils.perf import timed
 
 
 DEFAULT_VIEW_SECONDS = 60.0
 MIN_SELECTION_WIDTH = 0.001
+PLOT_BLOCK_SIZE = 2048
+MIN_DISPLAY_BINS = 128
+DISPLAY_POINTS_PER_PIXEL = 2
+DOWNSAMPLE_THRESHOLD_PER_PIXEL = 4
 logger = logging.getLogger(__name__)
 
 
@@ -50,6 +55,183 @@ def visible_finite_min_max(data, time_array, start_time, end_time):
     if max(abs(y_min), abs(y_max)) > 1e30:
         return None
     return y_min, y_max
+
+
+def _finite_min_max(values):
+    if values is None or len(values) == 0:
+        return None
+    finite_values = values[np.isfinite(values)]
+    if len(finite_values) == 0:
+        return None
+    y_min = float(np.min(finite_values))
+    y_max = float(np.max(finite_values))
+    if not (np.isfinite(y_min) and np.isfinite(y_max)):
+        return None
+    if max(abs(y_min), abs(y_max)) > 1e30:
+        return None
+    return y_min, y_max
+
+
+def downsample_visible_envelope(data, time_array, start_idx, end_idx, bin_count):
+    if data is None or time_array is None:
+        return np.array([]), np.array([])
+    if end_idx <= start_idx:
+        return np.array([]), np.array([])
+
+    sample_count = end_idx - start_idx
+    bin_count = max(1, min(int(bin_count), sample_count))
+    edges = np.linspace(start_idx, end_idx, bin_count + 1, dtype=int)
+    x_values = []
+    y_values = []
+
+    for left, right in zip(edges[:-1], edges[1:]):
+        if right <= left:
+            continue
+        segment = data[left:right]
+        finite_mask = np.isfinite(segment)
+        if not np.any(finite_mask):
+            x_mid = float((time_array[left] + time_array[right - 1]) / 2.0)
+            x_values.append(x_mid)
+            y_values.append(np.nan)
+            continue
+
+        finite_indices = np.flatnonzero(finite_mask)
+        finite_values = segment[finite_mask]
+        min_pos = int(finite_indices[int(np.argmin(finite_values))])
+        max_pos = int(finite_indices[int(np.argmax(finite_values))])
+        ordered = sorted(
+            ((left + min_pos, float(segment[min_pos])), (left + max_pos, float(segment[max_pos]))),
+            key=lambda item: item[0],
+        )
+        for idx, value in ordered:
+            x_values.append(float(time_array[idx]))
+            y_values.append(value)
+
+    return np.asarray(x_values, dtype=float), np.asarray(y_values, dtype=float)
+
+
+class VisiblePlotDataCache:
+    def __init__(self, block_size=PLOT_BLOCK_SIZE):
+        self._data = None
+        self._time_array = None
+        self._block_size = block_size
+        self._block_mins = np.array([])
+        self._block_maxs = np.array([])
+
+    def set_data(self, data, time_array):
+        self._data = data
+        self._time_array = time_array
+        self._build_block_ranges()
+
+    def data(self):
+        return self._data
+
+    def time_array(self):
+        return self._time_array
+
+    def time_bounds(self):
+        if self._time_array is None or len(self._time_array) == 0:
+            return None
+        min_time = float(self._time_array[0])
+        max_time = float(self._time_array[-1])
+        if not (np.isfinite(min_time) and np.isfinite(max_time)):
+            return None
+        if max(abs(min_time), abs(max_time)) > 1e30 or max_time <= min_time:
+            return None
+        return min_time, max_time
+
+    def visible_indices(self, start_time, end_time):
+        if self._data is None or self._time_array is None:
+            return 0, 0
+        sample_count = min(len(self._data), len(self._time_array))
+        return visible_time_indices(self._time_array[:sample_count], start_time, end_time)
+
+    def visible_display_data(self, start_time, end_time, pixel_width):
+        if self._data is None or self._time_array is None:
+            return np.array([]), np.array([])
+
+        start_idx, end_idx = self.visible_indices(start_time, end_time)
+        if end_idx <= start_idx:
+            return np.array([]), np.array([])
+
+        visible_count = end_idx - start_idx
+        pixel_width = max(MIN_DISPLAY_BINS, int(pixel_width or 0))
+        full_threshold = max(MIN_DISPLAY_BINS, pixel_width * DOWNSAMPLE_THRESHOLD_PER_PIXEL)
+        if visible_count <= full_threshold:
+            return self._time_array[start_idx:end_idx], self._data[start_idx:end_idx]
+
+        bin_count = max(MIN_DISPLAY_BINS, pixel_width * DISPLAY_POINTS_PER_PIXEL)
+        return downsample_visible_envelope(
+            self._data,
+            self._time_array,
+            start_idx,
+            end_idx,
+            bin_count,
+        )
+
+    def visible_y_bounds(self, start_time, end_time):
+        if self._data is None or self._time_array is None:
+            return None
+
+        start_idx, end_idx = self.visible_indices(start_time, end_time)
+        if end_idx <= start_idx:
+            return None
+
+        block_size = self._block_size
+        first_full_block = (start_idx + block_size - 1) // block_size
+        last_full_block = end_idx // block_size
+        mins = []
+        maxs = []
+
+        prefix_end = min(end_idx, first_full_block * block_size)
+        if start_idx < prefix_end:
+            bounds = _finite_min_max(self._data[start_idx:prefix_end])
+            if bounds is not None:
+                mins.append(bounds[0])
+                maxs.append(bounds[1])
+
+        if first_full_block < last_full_block:
+            block_mins = self._block_mins[first_full_block:last_full_block]
+            block_maxs = self._block_maxs[first_full_block:last_full_block]
+            finite_mins = block_mins[np.isfinite(block_mins)]
+            finite_maxs = block_maxs[np.isfinite(block_maxs)]
+            if len(finite_mins) > 0 and len(finite_maxs) > 0:
+                mins.append(float(np.min(finite_mins)))
+                maxs.append(float(np.max(finite_maxs)))
+
+        suffix_start = max(start_idx, last_full_block * block_size)
+        if suffix_start < end_idx:
+            bounds = _finite_min_max(self._data[suffix_start:end_idx])
+            if bounds is not None:
+                mins.append(bounds[0])
+                maxs.append(bounds[1])
+
+        if not mins or not maxs:
+            return None
+        y_min = min(mins)
+        y_max = max(maxs)
+        if max(abs(y_min), abs(y_max)) > 1e30:
+            return None
+        return y_min, y_max
+
+    def _build_block_ranges(self):
+        self._block_mins = np.array([])
+        self._block_maxs = np.array([])
+        if self._data is None or len(self._data) == 0:
+            return
+
+        block_mins = []
+        block_maxs = []
+        for start in range(0, len(self._data), self._block_size):
+            bounds = _finite_min_max(self._data[start : start + self._block_size])
+            if bounds is None:
+                block_mins.append(np.nan)
+                block_maxs.append(np.nan)
+            else:
+                block_mins.append(bounds[0])
+                block_maxs.append(bounds[1])
+        self._block_mins = np.asarray(block_mins, dtype=float)
+        self._block_maxs = np.asarray(block_maxs, dtype=float)
 
 
 def format_plot_value(value):
@@ -93,6 +275,7 @@ class ChannelPlot(QWidget):
         self._lock_window = False
         self._last_region = None
         self._dragging_region = False
+        self._plot_cache = VisiblePlotDataCache()
         self._setup_ui()
 
     # ------------------------------------------------------------------ Setup
@@ -135,10 +318,6 @@ class ChannelPlot(QWidget):
         self.plot_widget = pg.PlotWidget()
         self._style_plot_widget()
         outer.addWidget(self.plot_widget)
-
-        # Data curve
-        color_qc = QColor(*self._color) if isinstance(self._color, tuple) else QColor(self._color)
-        self.data_curve = self.plot_widget.plot([], [], pen=pg.mkPen(color=color_qc, width=1.5))
 
         # Playhead line — cyan, matches range slider
         self.position_line = pg.InfiniteLine(
@@ -284,9 +463,9 @@ class ChannelPlot(QWidget):
 
         self._channel_data = channel_data
         self._time_array = time_values
+        self._plot_cache.set_data(channel_data, time_values)
 
         if self._channel_data is not None and self._time_array is not None:
-            self.data_curve.setData(self._time_array, self._channel_data)
             if len(self._time_array) > 0:
                 x_min = float(self._time_array[0])
                 x_max = float(self._time_array[-1])
@@ -302,6 +481,8 @@ class ChannelPlot(QWidget):
                         float(self._time_array[0]) + self._window_size,
                     )
                 self._update_region_bounds()
+        else:
+            self.data_curve.setData([], [])
 
     def set_current_time(self, time):
         if self._time_array is not None and len(self._time_array) > 0:
@@ -344,10 +525,10 @@ class ChannelPlot(QWidget):
                 new_min = max(new_min, min_time)
                 new_max = min(new_max, max_time)
 
-            self.plot_widget.setXRange(new_min, new_max, padding=0)
+            self._apply_view_window(new_min, new_max)
 
-    def set_window(self, start_time, end_time):
-        self._apply_view_window(start_time, end_time)
+    def set_window(self, start_time, end_time, update_x=True):
+        self._apply_view_window(start_time, end_time, update_x=update_x)
 
     def set_selection_enabled(self, enabled, interactive=False):
         if self._selection_region is None:
@@ -373,7 +554,7 @@ class ChannelPlot(QWidget):
             self.selection_moved.emit(start_time, end_time)
         return start_time, end_time
 
-    def _apply_view_window(self, start_time, end_time):
+    def _apply_view_window(self, start_time, end_time, update_x=True):
         if self._time_array is not None and len(self._time_array) > 0:
             min_time = float(self._time_array[0])
             max_time = float(self._time_array[-1])
@@ -385,18 +566,25 @@ class ChannelPlot(QWidget):
         self._time_offset = start_time
         self._window_size = end_time - start_time
         if np.isfinite(start_time) and np.isfinite(end_time):
-            self.plot_widget.setXRange(start_time, end_time, padding=0)
+            with timed(
+                "plot.set_window",
+                channel=self._channel_name,
+                start=f"{start_time:.3f}",
+                end=f"{end_time:.3f}",
+            ):
+                if update_x:
+                    self.plot_widget.setXRange(start_time, end_time, padding=0)
+                self._refresh_visible_curve(start_time, end_time)
 
-        y_bounds = visible_finite_min_max(
-            self._channel_data, self._time_array, start_time, end_time
-        )
+        y_bounds = self.visible_y_bounds(start_time, end_time)
         if y_bounds is not None:
             y_min, y_max = y_bounds
             margin = (y_max - y_min) * 0.12 if y_max != y_min else 1.0
             self.plot_widget.setYRange(y_min - margin, y_max + margin, padding=0)
-            self._range_label.setText(
-                f"{format_plot_value(y_min)} - {format_plot_value(y_max)}"
-            )
+            self._range_label.setText(f"{format_plot_value(y_min)} - {format_plot_value(y_max)}")
+
+    def visible_y_bounds(self, start_time, end_time):
+        return self._plot_cache.visible_y_bounds(start_time, end_time)
 
     def set_y_range(self, y_min, y_max):
         self.plot_widget.setYRange(y_min, y_max, padding=0)
@@ -420,7 +608,23 @@ class ChannelPlot(QWidget):
     def unlink_x_axis(self):
         self.plot_widget.setXLink(None)
 
+    def resizeEvent(self, a0):
+        super().resizeEvent(a0)
+        if self._time_array is None or len(self._time_array) == 0:
+            return
+        self._refresh_visible_curve(self._time_offset, self._time_offset + self._window_size)
+
     # ------------------------------------------------------------------ Internal
+    def _refresh_visible_curve(self, start_time, end_time):
+        viewport = self.plot_widget.getViewBox()
+        pixel_width = viewport.width() if viewport is not None else self.plot_widget.width()
+        x_values, y_values = self._plot_cache.visible_display_data(
+            start_time,
+            end_time,
+            pixel_width,
+        )
+        self.data_curve.setData(x_values, y_values)
+
     def _on_click(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.scenePos()
