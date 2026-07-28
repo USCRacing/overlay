@@ -37,8 +37,9 @@ class OverlayPaintCacheTest(unittest.TestCase):
         self.assertAlmostEqual(point.x(), 50.0)
         self.assertAlmostEqual(point.y(), 50.0)
 
-        with patch("widgets.gps_track.np.min", side_effect=AssertionError), patch(
-            "widgets.gps_track.np.max", side_effect=AssertionError
+        with (
+            patch("widgets.gps_track.np.min", side_effect=AssertionError),
+            patch("widgets.gps_track.np.max", side_effect=AssertionError),
         ):
             self.assertEqual(len(widget._mapped_visible_points(plot_rect)), 21)
             self.assertIsNotNone(widget._heading_angle(plot_rect))

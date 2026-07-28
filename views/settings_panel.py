@@ -626,16 +626,14 @@ class SettingsPanel(QWidget):
         gg_tail_row.addWidget(self._gg_tail_spin)
         gg_layout.addLayout(gg_tail_row)
 
-        gg_tick_row, self._gg_major_tick_spin, self._gg_minor_tick_spin = (
-            self._make_range_row(
-                "Major",
-                "Minor",
-                min_range=(0.1, 5.0),
-                decimals=1,
-                single_step=0.1,
-                suffix=" g",
-                value_changed=self._on_gg_ticks_changed,
-            )
+        gg_tick_row, self._gg_major_tick_spin, self._gg_minor_tick_spin = self._make_range_row(
+            "Major",
+            "Minor",
+            min_range=(0.1, 5.0),
+            decimals=1,
+            single_step=0.1,
+            suffix=" g",
+            value_changed=self._on_gg_ticks_changed,
         )
         gg_layout.addLayout(gg_tick_row)
 
@@ -746,19 +744,17 @@ class SettingsPanel(QWidget):
         )
         gauge_layout.addLayout(gauge_range_row)
 
-        tick_row, self._gauge_minor_tick_spin, self._gauge_major_tick_spin = (
-            self._make_range_row(
-                "Minor",
-                "Major",
-                min_icon="fa5s.chevron-down",
-                max_icon="fa5s.chevron-up",
-                spin_cls=NoWheelSpinBox,
-                min_range=(1, 10000),
-                max_range=(1, 30000),
-                min_single_step=50,
-                max_single_step=100,
-                value_changed=self._on_gauge_tick_steps_changed,
-            )
+        tick_row, self._gauge_minor_tick_spin, self._gauge_major_tick_spin = self._make_range_row(
+            "Minor",
+            "Major",
+            min_icon="fa5s.chevron-down",
+            max_icon="fa5s.chevron-up",
+            spin_cls=NoWheelSpinBox,
+            min_range=(1, 10000),
+            max_range=(1, 30000),
+            min_single_step=50,
+            max_single_step=100,
+            value_changed=self._on_gauge_tick_steps_changed,
         )
         gauge_layout.addLayout(tick_row)
 
@@ -1328,12 +1324,8 @@ class SettingsPanel(QWidget):
                 validate_gg_transform,
             )
         else:
-            self._set_validation_feedback(
-                self._gg_x_transform_input, self._gg_x_transform_error
-            )
-            self._set_validation_feedback(
-                self._gg_y_transform_input, self._gg_y_transform_error
-            )
+            self._set_validation_feedback(self._gg_x_transform_input, self._gg_x_transform_error)
+            self._set_validation_feedback(self._gg_y_transform_input, self._gg_y_transform_error)
 
     def _refresh_field_validation(self, line_edit, label, validator):
         try:

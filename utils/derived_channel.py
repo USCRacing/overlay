@@ -22,6 +22,7 @@ SAFE_FUNCTIONS = {
     "exp": math.exp,
 }
 
+
 def _array_min(*values):
     if not values:
         raise ValueError("min() expects at least one argument.")
@@ -120,7 +121,7 @@ def referenced_channels(formula, telemetry_data):
                 raise FormulaError("Keyword arguments are not supported.")
 
     if not references:
-        raise FormulaError("Formula must reference at least one channel with ch(\"Name\").")
+        raise FormulaError('Formula must reference at least one channel with ch("Name").')
 
     return sorted(references)
 

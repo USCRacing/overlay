@@ -79,10 +79,7 @@ class InputHud(QWidget):
 
         for timestamp, throttle, brake, steering_angle in samples:
             timestamp = self._safe_float(timestamp)
-            if (
-                timestamp < center_time - self._history_seconds
-                or timestamp > center_time
-            ):
+            if timestamp < center_time - self._history_seconds or timestamp > center_time:
                 continue
             self._history.append(
                 (

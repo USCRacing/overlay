@@ -416,7 +416,10 @@ class VideoPlayer(QWidget):
     def set_overlay_geometry(self, key, geometry, emit_signal=True, clamp=True):
         if key not in self._overlays or not isinstance(geometry, dict):
             return
-        clamped = self._clamp_source_geometry(geometry) if clamp else self._normalized_geometry(geometry)
+        if clamp:
+            clamped = self._clamp_source_geometry(geometry)
+        else:
+            clamped = self._normalized_geometry(geometry)
         self._overlay_user_geometries[key] = clamped
         self._update_overlay_positions()
         if emit_signal:
@@ -587,11 +590,11 @@ class VideoPlayer(QWidget):
             return
         video_rect = self.get_video_scene_rect()
         source_size = self.get_source_video_size()
-        geometry["x"] = (pos.x() - video_rect.left()) * source_size.width() / max(
-            1.0, video_rect.width()
+        geometry["x"] = (
+            (pos.x() - video_rect.left()) * source_size.width() / max(1.0, video_rect.width())
         )
-        geometry["y"] = (pos.y() - video_rect.top()) * source_size.height() / max(
-            1.0, video_rect.height()
+        geometry["y"] = (
+            (pos.y() - video_rect.top()) * source_size.height() / max(1.0, video_rect.height())
         )
         self._overlay_user_geometries[key] = self._clamp_source_geometry(geometry)
         self._update_overlay_positions()

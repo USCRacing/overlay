@@ -90,8 +90,7 @@ class DerivedChannelDialog(QDialog):
         header_layout.setContentsMargins(20, 0, 20, 0)
         title = QLabel("Math Channel")
         title.setStyleSheet(
-            f"color: {T.TEXT_PRIMARY}; font-size: 14px; font-weight: 600;"
-            " background: transparent;"
+            f"color: {T.TEXT_PRIMARY}; font-size: 14px; font-weight: 600; background: transparent;"
         )
         header_layout.addWidget(title)
         outer.addWidget(header)

@@ -588,9 +588,7 @@ class ldChan(object):
                         f"Channel {self.name} data is incomplete: "
                         f"expected {self.data_len} samples, read {len(raw_data)}"
                     )
-                self._data = (
-                    raw_data / self.scale * pow(10.0, -self.dec) + self.shift
-                ) * self.mul
+                self._data = (raw_data / self.scale * pow(10.0, -self.dec) + self.shift) * self.mul
         return self._data
 
     def __str__(self):

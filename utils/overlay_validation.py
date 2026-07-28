@@ -63,9 +63,7 @@ def validate_value_format(fmt, sample_value=123.456):
     fmt = normalized_value_format(fmt)
     try:
         parsed_fields = string.Formatter().parse(fmt)
-        fields = [
-            field_name for _literal, field_name, _spec, _conversion in parsed_fields
-        ]
+        fields = [field_name for _literal, field_name, _spec, _conversion in parsed_fields]
     except ValueError as exc:
         raise OverlayValidationError(f"Format error: {exc}") from exc
 

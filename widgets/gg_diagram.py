@@ -111,9 +111,7 @@ class GGDiagram(QWidget):
             timestamp = self._safe_float(timestamp)
             if timestamp < center_time - self._tail_seconds or timestamp > center_time:
                 continue
-            self._trail.append(
-                (timestamp, self._safe_float(lat_g), self._safe_float(long_g))
-            )
+            self._trail.append((timestamp, self._safe_float(lat_g), self._safe_float(long_g)))
 
         self._trail.sort(key=lambda sample: sample[0])
         if self._trail:
